@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>الرواق العنابي — اطلب الآن (فرع الصفا)</title>
+  <style>
+    * { box-sizing: border-box; font-family: Tahoma, Arial, sans-serif; }
+    body { margin: 0; background: #140c0c; color: #f7f2f2; padding-bottom: 90px; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 14px; }
+    h1, h2, h3 { margin-top: 0; color: #f6c36b; }
+
+    /* الهيدر العلوي */
+    .hero-header {
+      background: linear-gradient(135deg, #281414 0%, #1b0e0e 100%);
+      border: 1px solid #4a2929;
+      border-radius: 14px;
+      padding: 18px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+    }
+    .status-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .pill {
+      padding: 5px 11px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: bold;
+    }
+    .pill-open { background: #1e5631; color: #9ef0b8; border: 1px solid #2e854b; }
+    .pill-closed { background: #6b1d1d; color: #ffb3b3; border: 1px solid #9c2b2b; }
+    .pill-info { background: #2f1c1c; color: #f6c36b; border: 1px solid #593535; }
+
+    /* محول نوع الطلب (توصيل / استلام) */
+    .mode-switcher {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      background: #1c1010;
+      padding: 8px;
+      border-radius: 12px;
+      border: 1px solid #3c2222;
+      margin-bottom: 14px;
+    }
+    .mode-btn {
+      padding: 12px;
+      border: 1px solid #4f2d2d;
+      border-radius: 9px;
+      background: #281717;
+      color: #e8d8d8;
+      font-weight: bold;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .mode-btn.active {
+      background: #c88a2b;
+      color: #160e0e;
+      border-color: #f6c36b;
+    }
+    .mode-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* شريط الفرع والخريطة */
+    .branch-bar {
+      background: #231414;
+      border: 1px solid #472828;
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+    }
+
+    /* شريط التصنيفات الثابت */
+    .cat-tabs {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: #140c0c;
+      padding: 10px 0;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      border-bottom: 1px solid #331c1c;
+      margin-bottom: 14px;
+    }
+    .cat-tab {
+      white-space: nowrap;
+      padding: 9px 15px;
+      border-radius: 20px;
+      background: #261515;
+      color: #e8d8d8;
+      border: 1px solid #4a2929;
+      font-weight: bold;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .cat-tab.active {
+      background: #c88a2b;
+      color: #160e0e;
+      border-color: #f6c36b;
+    }
+
+    /* شبكة الأصناف */
+    .cat-section { margin-bottom: 24px; }
+    .items-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 12px;
+    }
+    .product-card {
+      background: #231414;
+      border: 1px solid #472828;
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .product-card.sold-out {
+      opacity: 0.55;
+      border-color: #6b2222;
+    }
+    .product-top {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .product-img {
+      width: 78px;
+      height: 78px;
+      border-radius: 10px;
+      object-fit: cover;
+      border: 1px solid #593535;
+      background: #170d0d;
+      flex-shrink: 0;
+    }
+    .product-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid #382020;
+      padding-top: 10px;
+    }
+
+    /* الأزرار */
+    button { border: none; border-radius: 8px; font-weight: bold; cursor: pointer; transition: 0.15s; }
+    button:hover:not(:disabled) { opacity: 0.92; }
+    .btn-primary { background: #c88a2b; color: #160e0e; padding: 9px 14px; font-size: 13px; }
+    .btn-secondary { background: #3b2424; color: #fff; border: 1px solid #6b4141; padding: 8px 12px; font-size: 13px; }
+    .btn-danger { background: #8f2424; color: #fff; padding: 6px 10px; font-size: 12px; }
+
+    /* الشريط السفلي للسلة */
+    .floating-cart-bar {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 28px);
+      max-width: 760px;
+      background: #c88a2b;
+      color: #160e0e;
+      border-radius: 12px;
+      padding: 13px 18px;
+      display: none;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: bold;
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.65);
+      z-index: 90;
+      cursor: pointer;
+    }
+
+    /* النوافذ المنبثقة (التخصيص + السلة + تتبع الطلب) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.78);
+      display: none;
+      justify-content: center;
+      align-items: center;
+      padding: 14px;
+      z-index: 200;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: #231414;
+      border: 1px solid #593535;
+      border-radius: 14px;
+      width: 100%;
+      max-width: 560px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 18px;
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #3c2222;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+    }
+
+    .opt-group {
+      background: #190e0e;
+      border: 1px solid #472828;
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .opt-choice {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 10px;
+      margin-top: 6px;
+      border-radius: 8px;
+      background: #261616;
+      border: 1px solid #442626;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .opt-choice.selected {
+      border-color: #f6c36b;
+      background: #382118;
+    }
+    .opt-choice input { width: auto; margin-left: 8px; }
+
+    label.field-label { display: block; margin-bottom: 5px; font-size: 13px; color: #e5d4d4; }
+    input, select, textarea {
+      width: 100%;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #5c3535;
+      background: #170d0d;
+      color: #fff;
+      font-size: 14px;
+      margin-bottom: 10px;
+    }
+
+    .cart-row {
+      background: #190e0e;
+      border: 1px solid #472828;
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .qty-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #2b1818;
+      padding: 4px 8px;
+      border-radius: 8px;
+    }
+    .qty-controls button {
+      background: #c88a2b;
+      color: #160e0e;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+    }
+
+    .summary-box {
+      background: #190e0e;
+      border: 1px solid #4a2a2a;
+      border-radius: 10px;
+      padding: 12px;
+      margin: 12px 0;
+      font-size: 13px;
+    }
+    .summary-line {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+
+    .toast {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1f5c34;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: bold;
+      display: none;
+      z-index: 300;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- الهيدر -->
+    <header class="hero-header">
+      <div>
+        <h1 style="margin-bottom:4px;">الرواق العنابي — فرع الصفا</h1>
+        <div style="font-size:13px; color:#d8c2c2;">ورق عنب • ملفوف • منتو • فتة • سمبوسة وكبة • بوكسات المناسبات</div>
+        <div class="status-badges" id="headerBadges"></div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button id="trackOrderBtn" class="btn-secondary" style="display:none;" onclick="openTrackerModal()">تتبع طلبي الحالي</button>
+        <button class="btn-primary" onclick="openCartModal()">السلة (<span id="topCartCount">0</span>)</button>
+      </div>
+    </header>
+
+    <!-- اختيار التوصيل أو الاستلام -->
+    <div class="mode-switcher">
+      <button id="btnModeDelivery" class="mode-btn active" onclick="setOrderMode('DELIVERY')">توصيل إلى عنواني</button>
+      <button id="btnModePickup" class="mode-btn" onclick="setOrderMode('PICKUP')">استلام من الفرع (الصفا)</button>
+    </div>
+
+    <!-- شريط معلومات الفرع -->
+    <div class="branch-bar" id="branchBar"></div>
+
+    <!-- شريط التصنيفات -->
+    <nav class="cat-tabs" id="categoryTabs"></nav>
+
+    <!-- قائمة الأصناف -->
+    <main id="menuContainer"></main>
+  </div>
+
+  <!-- زر السلة العائم -->
+  <div id="floatingCartBar" class="floating-cart-bar" onclick="openCartModal()">
+    <span>عرض السلة (<span id="floatCount">0</span> أصناف)</span>
+    <span id="floatTotal">0 ر.س</span>
+  </div>
+
+  <!-- نافذة تخصيص الصنف -->
+  <div id="productModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="modalProductName" style="margin:0;"></h3>
+        <button class="btn-secondary" onclick="closeModal('productModal')">إغلاق</button>
+      </div>
+      <div id="modalProductDesc" style="font-size:13px; color:#d8c2c2; margin-bottom:12px;"></div>
+      <div id="modalOptionsContainer"></div>
+
+      <label class="field-label">ملاحظات للمطبخ (اختياري)</label>
+      <input id="modalItemNote" type="text" placeholder="مثال: زيادة دبس رمان أو بدون شطة..." />
+
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:12px;">
+        <div class="qty-controls">
+          <button type="button" onclick="changeModalQty(-1)">-</button>
+          <strong id="modalQtyVal">1</strong>
+          <button type="button" onclick="changeModalQty(1)">+</button>
+        </div>
+        <button id="confirmAddBtn" class="btn-primary" style="flex:1;" onclick="confirmAddToCart()">
+          إضافة للسلة — <span id="modalCalculatedPrice">0</span> ر.س
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة السلة وإتمام الطلب -->
+  <div id="cartModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 style="margin:0;">سلة الطلبات وإتمام الطلب</h3>
+        <button class="btn-secondary" onclick="closeModal('cartModal')">متابعة التسوق</button>
+      </div>
+
+      <div id="cartItemsList"></div>
+
+      <div id="checkoutSection" style="display:none;">
+        <hr style="border:0; border-top:1px solid #3c2222; margin:14px 0;" />
+
+        <div id="deliveryFields">
+          <label class="field-label">اختر الحي في جدة (مطلوب للتوصيل)</label>
+          <select id="checkoutDistrict" onchange="onDistrictChange()"></select>
+
+          <label class="field-label">العنوان الوطني (إلزامي للتوصيل — مثال: JEDA1234 أو اسم الشارع والعمارة)</label>
+          <input id="checkoutNationalAddress" type="text" placeholder="أدخل الرمز المختصر للعنوان الوطني أو وصف الموقع بدقة" required />
+        </div>
+
+        <div id="pickupNotice" style="display:none; background:#190e0e; border:1px solid #4a2a2a; border-radius:10px; padding:10px; margin-bottom:10px; font-size:13px;">
+          <strong>الاستلام من الفرع:</strong> <span id="pickupBranchText"></span><br />
+          <a id="pickupMapLink" href="#" target="_blank" style="color:#f6c36b; font-weight:bold;">فتح موقع الفرع على خرائط قوقل ↗</a>
+        </div>
+
+        <label class="field-label">اسم العميل</label>
+        <input id="checkoutCustomerName" type="text" placeholder="الاسم الكريم" />
+
+        <label class="field-label">رقم الجوال (05xxxxxxxx)</label>
+        <input id="checkoutCustomerPhone" type="tel" placeholder="05xxxxxxxx" />
+
+        <label class="field-label">طريقة الدفع</label>
+        <select id="checkoutPayment">
+          <option value="مدى / بطاقة عند الاستلام">شبكة / مدى عند الاستلام</option>
+          <option value="كاش عند الاستلام">كاش عند الاستلام</option>
+          <option value="Apple Pay / تحويل">Apple Pay / تحويل بنكي</option>
+        </select>
+
+        <div class="summary-box" id="cartSummaryBox"></div>
+
+        <div id="minOrderWarning" style="display:none; color:#ff9e9e; font-size:13px; font-weight:bold; margin-bottom:10px;"></div>
+
+        <button id="submitOrderBtn" class="btn-primary" style="width:100%; padding:13px; font-size:15px;" onclick="submitCustomerOrder()">
+          تأكيد وإرسال الطلب للمطعم
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة متابعة الطلب بعد الإرسال -->
+  <div id="trackerModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 style="margin:0;">حالة طلبك المباشرة</h3>
+        <button class="btn-secondary" onclick="closeModal('trackerModal')">إغلاق</button>
+      </div>
+      <div id="trackerContent"></div>
+    </div>
+  </div>
+
+  <div id="toastMsg" class="toast"></div>
+
+  <script>
+    // نفس مفتاح التخزين المشترك مع لوحة الإدارة والكاشير
+    const SHARED_STATE_KEY = 'ALREWAQ_STORE_V2_FULL_STATE_V5';
+    const CUSTOMER_CART_KEY = 'ALREWAQ_CUSTOMER_CART_V1';
+    const LAST_ORDER_KEY = 'ALREWAQ_LAST_CUSTOMER_ORDER_ID';
+
+    const FALLBACK_DISTRICTS = [
+      { id: 'jd-43', name: 'الصفا', code: 'JED-043', fee: 10, minOrder: 10, enabled: true },
+      { id: 'jd-44', name: 'المروة', code: 'JED-044', fee: 15, minOrder: 15, enabled: true },
+      { id: 'jd-45', name: 'الفيصلية', code: 'JED-045', fee: 15, minOrder: 20, enabled: true },
+      { id: 'jd-46', name: 'الربوة', code: 'JED-046', fee: 15, minOrder: 20, enabled: true },
+      { id: 'jd-47', name: 'النزهة', code: 'JED-047', fee: 15, minOrder: 20, enabled: true },
+      { id: 'jd-48', name: 'البوادي', code: 'JED-048', fee: 15, minOrder: 20, enabled: true },
+      { id: 'jd-49', name: 'الرحاب', code: 'JED-049', fee: 15, minOrder: 20, enabled: true }
+    ];
+
+    const FALLBACK_STORE = {
+      storeOpen: true,
+      deliveryOpen: true,
+      pickupOpen: true,
+      nextOrderSeq: 1001,
+      branch: {
+        name: 'فرع الصفا',
+        address: 'جدة - حي الصفا - شارع الطائفين',
+        mapUrl: 'https://maps.google.com/?q=21.5833,39.2083'
+      },
+      settings: {
+        deliveryDuration: '35 - 45 دقيقة',
+        pickupDuration: '15 - 20 دقيقة',
+        phone: '0563040470'
+      },
+      categories: [
+        { id: 'cat-boxes', name: 'البوكسات', sortOrder: 1 },
+        { id: 'cat-waraq-malfoof', name: 'ورق عنب وملفوف', sortOrder: 2 },
+        { id: 'cat-mantoo', name: 'منتو', sortOrder: 3 },
+        { id: 'cat-fatteh', name: 'فتة', sortOrder: 4 },
+        { id: 'cat-fried', name: 'المقليات', sortOrder: 5 }
+      ],
+      subItems: [],
+      items: [
+        {
+          id: 'item-box-rewaq',
+          categoryId: 'cat-boxes',
+          name: 'بوكس الرواق',
+          description: '30 ورق عنب - 10 ملفوف - 8 كبة - 6 منتو',
+          price: 58,
+          calories: 2080,
+          available: true,
+          optionGroups: [
+            {
+              id: 'g1',
+              title: 'اختيار الحرارة',
+              minSelect: 1,
+              maxSelect: 1,
+              priced: false,
+              choices: [
+                { label: 'عادي بالكامل', price: 0 },
+                { label: 'سبايسي بالكامل', price: 0 },
+                { label: 'ميكس (نصف عادي ونصف سبايسي)', price: 0 }
+              ]
+            }
+          ]
+        },
+        {
+          id: 'item-box-family',
+          categoryId: 'cat-boxes',
+          name: 'بوكس العائلة',
+          description: '14 ورق عنب - 14 ملفوف - 8 كبة - 5 منتو - 20 سمبوسة',
+          price: 59,
+          calories: 2760,
+          available: true,
+          optionGroups: [
+            {
+              id: 'g2',
+              title: 'اختيار الحرارة',
+              minSelect: 1,
+              maxSelect: 1,
+              priced: false,
+              choices: [
+                { label: 'عادي بالكامل', price: 0 },
+                { label: 'سبايسي بالكامل', price: 0 },
+                { label: 'ميكس (نصف عادي ونصف سبايسي)', price: 0 }
+              ]
+            }
+          ]
+        },
+        {
+          id: 'item-box-lamma',
+          categoryId: 'cat-boxes',
+          name: 'بوكس اللمة',
+          description: '30 ورق عنب - 10 ملفوف - 30 سمبوسة',
+          price: 67,
+          calories: 2800,
+          available: true,
+          optionGroups: []
+        },
+        {
+          id: 'item-box-jamaat',
+          categoryId: 'cat-boxes',
+          name: 'بوكس الجمعات',
+          description: '30 ورق عنب - 10 ملفوف - 8 كبة - 15 سمبوسة',
+          price: 64,
+          calories: 2300,
+          available: true,
+          optionGroups: []
+        },
+        {
+          id: 'item-box-ennabi',
+          categoryId: 'cat-boxes',
+          name: 'بوكس العنابي',
+          description: '10 ورق عنب - 10 ملفوف - 8 كبة - 8 سمبوسة - منتو',
+          price: 45,
+          calories: 1820,
+          available: true,
+          optionGroups: []
+        },
+        {
+          id: 'item-waraq-malfoof-unified',
+          categoryId: 'cat-waraq-malfoof',
+          name: 'بوكس ورق عنب وملفوف (10 إلى 80 قطعة)',
+          description: 'اختر الكمية والنوع (ورق عنب / ملفوف / ميكس) والحرارة',
+          price: 12,
+          calories: 260,
+          available: true,
+          optionGroups: [
+            {
+              id: 'gw1',
+              title: 'اختر الحجم',
+              minSelect: 1,
+              maxSelect: 1,
+              priced: true,
+              choices: [
+                { label: '10 قطع (12 ر.س)', price: 12 },
+                { label: '25 قطعة (28 ر.س)', price: 28 },
+                { label: '30 قطعة (33 ر.س)', price: 33 },
+                { label: '50 قطعة (53 ر.س)', price: 53 },
+                { label: '60 قطعة (63 ر.س)', price: 63 },
+                { label: '70 قطعة (73 ر.س)', price: 73 },
+                { label: '80 قطعة (83 ر.س)', price: 83 }
+              ]
+            },
+            {
+              id: 'gw2',
+              title: 'اختر النوع',
+              minSelect: 1,
+              maxSelect: 1,
+              priced: false,
+              choices: [
+                { label: 'ورق عنب فقط', price: 0 },
+                { label: 'ملفوف فقط', price: 0 },
+                { label: 'ميكس (نصف ورق عنب ونصف ملفوف)', price: 0 }
+              ]
+            },
+            {
+              id: 'gw3',
+              title: 'اختر الحرارة',
+              minSelect: 1,
+              maxSelect: 1,
+              priced: false,
+              choices: [
+                { label: 'عادي', price: 0 },
+                { label: 'سبايسي', price: 0 },
+                { label: 'ميكس (نصف عادي ونصف سبايسي)', price: 0 }
+              ]
+            }
+          ]
+        },
+        {
+          id: 'item-mantoo-unified',
+          categoryId: 'cat-mantoo',
+          name: 'منتو 10 قطع',
+          description: '10 قطع منتو طازج (الحبة بريال وتتوفر كميات)',
+          price: 10,
+          calories: 490,
+          available: true,
+          optionGroups: [
+            {
+              id: 'gm1',
+              title: 'اختر الكمية',
+              minSelect: 1,
+              maxSelect: 1,
+              priced: true,
+              choices: [
+                { label: '10 قطع (10 ر.س)', price: 10 },
+                { label: '20 قطعة (20 ر.س)', price: 20 },
+                { label: '30 قطعة (30 ر.س)', price: 30 }
+              ]
+            }
+          ]
+        },
+        {
+          id: 'item-fatteh-unified',
+          categoryId: 'cat-fatteh',
+          name: 'فتة ورق عنب',
+          description: 'فتة ورق عنب بالصوص والمقرمشات',
+          price: 15,
+          calories: 210,
+          available: true,
+          optionGroups: []
+        },
+        {
+          id: 'item-samosa-unified',
+          categoryId: 'cat-fried',
+          name: 'سمبوسة (6 حبات / 12 حبة)',
+          description: 'لحم، دجاج، جبنة بيضاء، جبنة شيدر، جبنة سائل',
+          price: 5,
+          calories: 252,
+          available: true,
+          optionGroups: [
+            {
+              id: 'gs1',
+              title: 'اختر الكمية',
+              minSelect: 1,
+              maxSelect: 1,
+              priced: true,
+              choices: [
+                { label: '6 حبات (5 ر.س)', price: 5 },
+                { label: '12 حبة (10 ر.س)', price: 10 }
+              ]
+            },
+            {
+              id: 'gs2',
+              title: 'اختر الحشوة',
+              minSelect: 1,
+              maxSelect: 2,
+              priced: false,
+              choices: [
+                { label: 'سمبوسة لحم', price: 0 },
+                { label: 'سمبوسة دجاج', price: 0 },
+                { label: 'سمبوسة جبنة بيضاء', price: 0 },
+                { label: 'سمبوسة جبنة شدر', price: 0 },
+                { label: 'سمبوسة جبنة سائل', price: 0 }
+              ]
+            }
+          ]
+        },
+        {
+          id: 'item-kibbeh-unified',
+          categoryId: 'cat-fried',
+          name: 'كبة 4 حبات (لحم | دجاج)',
+          description: '4 حبات كبة مقرمشة',
+          price: 5,
+          calories: 200,
+          available: true,
+          optionGroups: [
+            {
+              id: 'gk1',
+              title: 'اختر النوع',
+              minSelect: 1,
+              maxSelect: 1,
+              priced: false,
+              choices: [
+                { label: 'كبة لحم', price: 0 },
+                { label: 'كبة دجاج', price: 0 },
+                { label: 'ميكس (نصف لحم ونصف دجاج)', price: 0 }
+              ]
+            }
+          ]
+        }
+      ],
+      districts: FALLBACK_DISTRICTS,
+      orders: []
+    };
+
+    let storeData = FALLBACK_STORE;
+    let cart = JSON.parse(localStorage.getItem(CUSTOMER_CART_KEY) || '[]');
+    let orderMode = 'DELIVERY'; // 'DELIVERY' | 'PICKUP'
+    let activeCategoryId = 'ALL';
+    let currentProduct = null;
+    let modalQty = 1;
+    let modalSelections = {};
+
+    function readAdminStore() {
+      try {
+        const raw = localStorage.getItem(SHARED_STATE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          storeData = {
+            ...FALLBACK_STORE,
+            ...parsed,
+            branch: { ...FALLBACK_STORE.branch, ...(parsed.branch || {}) },
+            settings: { ...FALLBACK_STORE.settings, ...(parsed.settings || {}) },
+            categories: (parsed.categories && parsed.categories.length) ? parsed.categories : FALLBACK_STORE.categories,
+            items: (parsed.items && parsed.items.length) ? parsed.items : FALLBACK_STORE.items,
+            districts: (parsed.districts && parsed.districts.length) ? parsed.districts : FALLBACK_DISTRICTS,
+            orders: Array.isArray(parsed.orders) ? parsed.orders : []
+          };
+          return;
+        }
+      } catch (e) {
+        console.error(e);
+      }
+      storeData = FALLBACK_STORE;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toastMsg');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(window._cToast);
+      window._cToast = setTimeout(() => { el.style.display = 'none'; }, 2800);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function isItemAvailable(item) {
+      if (item.available === false) return false;
+      if (Array.isArray(item.components) && item.components.length && Array.isArray(storeData.subItems) && storeData.subItems.length) {
+        const allDisabled = item.components.every(cid => {
+          const sub = storeData.subItems.find(s => s.id === cid);
+          return sub && sub.available === false;
+        });
+        if (allDisabled) return false;
+      }
+      return true;
+    }
+
+    function renderHeaderAndMode() {
+      const badges = document.getElementById('headerBadges');
+      const storePill = storeData.storeOpen
+        ? '<span class="pill pill-open">المطعم مفتوح الآن</span>'
+        : '<span class="pill pill-closed">المطعم مغلق حالياً</span>';
+
+      const delPill = storeData.deliveryOpen
+        ? `<span class="pill pill-open">التوصيل متاح (${escapeHtml(storeData.settings.deliveryDuration || '35-45 د')})</span>`
+        : '<span class="pill pill-closed">التوصيل متوقف حالياً</span>';
+
+      const pickPill = storeData.pickupOpen
+        ? `<span class="pill pill-open">الاستلام من الفرع متاح (${escapeHtml(storeData.settings.pickupDuration || '15-20 د')})</span>`
+        : '<span class="pill pill-closed">الاستلام مقفل حالياً</span>';
+
+      badges.innerHTML = storePill + delPill + pickPill;
+
+      const btnDel = document.getElementById('btnModeDelivery');
+      const btnPick = document.getElementById('btnModePickup');
+      btnDel.disabled = !storeData.storeOpen || !storeData.deliveryOpen;
+      btnPick.disabled = !storeData.storeOpen || !storeData.pickupOpen;
+
+      if (orderMode === 'DELIVERY' && btnDel.disabled && !btnPick.disabled) {
+        orderMode = 'PICKUP';
+      } else if (orderMode === 'PICKUP' && btnPick.disabled && !btnDel.disabled) {
+        orderMode = 'DELIVERY';
+      }
+
+      btnDel.classList.toggle('active', orderMode === 'DELIVERY');
+      btnPick.classList.toggle('active', orderMode === 'PICKUP');
+
+      const phone = storeData.settings.phone || '0563040470';
+      const mapUrl = storeData.branch.mapUrl || 'https://maps.google.com/?q=21.5833,39.2083';
+      document.getElementById('branchBar').innerHTML = `
+        <div>
+          <strong style="color:#f6c36b;">${escapeHtml(storeData.branch.name || 'فرع الصفا')}:</strong>
+          <span>${escapeHtml(storeData.branch.address || 'جدة - حي الصفا')}</span>
+        </div>
+        <div style="display:flex; gap:10px; align-items:center;">
+          <a href="${escapeHtml(mapUrl)}" target="_blank" style="color:#f6c36b; text-decoration:none; font-weight:bold;">موقع الفرع (Google Maps) ↗</a>
+          <span style="color:#593535;">|</span>
+          <a href="tel:${escapeHtml(phone)}" style="color:#9ef0b8; text-decoration:none; font-weight:bold;">اتصال: ${escapeHtml(phone)}</a>
+        </div>
+      `;
+
+      const lastId = localStorage.getItem(LAST_ORDER_KEY);
+      document.getElementById('trackOrderBtn').style.display = lastId ? 'inline-block' : 'none';
+    }
+
+    function setOrderMode(mode) {
+      orderMode = mode;
+      renderHeaderAndMode();
+    }
+
+    function renderCategoriesAndMenu() {
+      const sortedCats = [...storeData.categories].sort((a, b) => (Number(a.sortOrder) || 99) - (Number(b.sortOrder) || 99));
+      const tabsEl = document.getElementById('categoryTabs');
+
+      tabsEl.innerHTML = `<button class="cat-tab ${activeCategoryId === 'ALL' ? 'active' : ''}" onclick="selectCategory('ALL')">الكل</button>` +
+        sortedCats.map(c => `
+          <button class="cat-tab ${activeCategoryId === c.id ? 'active' : ''}" onclick="selectCategory('${escapeHtml(c.id)}')">
+            ${escapeHtml(c.name)}
+          </button>
+        `).join('');
+
+      const targetCats = activeCategoryId === 'ALL' ? sortedCats : sortedCats.filter(c => c.id === activeCategoryId);
+      const menuEl = document.getElementById('menuContainer');
+
+      menuEl.innerHTML = targetCats.map(cat => {
+        const catItems = storeData.items.filter(it => it.categoryId === cat.id);
+        if (!catItems.length) return '';
+
+        return `
+          <section class="cat-section">
+            <h2>${escapeHtml(cat.name)}</h2>
+            <div class="items-grid">
+              ${catItems.map(item => {
+                const ok = isItemAvailable(item) && storeData.storeOpen;
+                return `
+                  <div class="product-card ${ok ? '' : 'sold-out'}">
+                    <div class="product-top">
+                      ${item.image ? `<img src="${escapeHtml(item.image)}" class="product-img" alt="${escapeHtml(item.name)}" />` : ''}
+                      <div>
+                        <strong style="font-size:15px; color:#fff;">${escapeHtml(item.name)}</strong>
+                        ${item.calories ? `<div style="font-size:11px; color:#f6c36b; margin-top:2px;">${Number(item.calories)} سعرة حرارية</div>` : ''}
+                        <div style="font-size:12px; color:#cbb4b4; margin-top:4px;">${escapeHtml(item.description || '')}</div>
+                      </div>
+                    </div>
+                    <div class="product-footer">
+                      <strong style="color:#f6c36b; font-size:15px;">${Number(item.price)} ر.س</strong>
+                      <button class="btn-primary" ${ok ? '' : 'disabled'} onclick="openProductModal('${escapeHtml(item.id)}')">
+                        ${ok ? '+ اختر وأضف' : 'غير متوفر حالياً'}
+                      </button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </section>
+        `;
+      }).join('');
+    }
+
+    function selectCategory(catId) {
+      activeCategoryId = catId;
+      renderCategoriesAndMenu();
+    }
+
+    /* نافذة تخصيص الصنف */
+    function openProductModal(itemId) {
+      const item = storeData.items.find(i => i.id === itemId);
+      if (!item) return;
+      currentProduct = item;
+      modalQty = 1;
+      modalSelections = {};
+
+      document.getElementById('modalProductName').textContent = item.name;
+      document.getElementById('modalProductDesc').textContent = item.description || '';
+      document.getElementById('modalItemNote').value = '';
+      document.getElementById('modalQtyVal').textContent = '1';
+
+      const groups = Array.isArray(item.optionGroups) ? item.optionGroups : [];
+      groups.forEach((g, idx) => {
+        const min = Number(g.minSelect) || 0;
+        modalSelections[idx] = (min > 0 && g.choices && g.choices.length) ? [0] : [];
+      });
+
+      renderModalOptions();
+      updateModalPrice();
+      document.getElementById('productModal').classList.add('open');
+    }
+
+    function renderModalOptions() {
+      const container = document.getElementById('modalOptionsContainer');
+      const groups = Array.isArray(currentProduct.optionGroups) ? currentProduct.optionGroups : [];
+
+      if (!groups.length) {
+        container.innerHTML = '';
+        return;
+      }
+
+      container.innerHTML = groups.map((g, gIdx) => {
+        const isRadio = Number(g.maxSelect) === 1;
+        const selectedArr = modalSelections[gIdx] || [];
+        return `
+          <div class="opt-group">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="color:#f6c36b; font-size:14px;">${escapeHtml(g.title)}</strong>
+              <small style="color:#cbb4b4;">${Number(g.minSelect) > 0 ? 'إلزامي' : 'اختياري'} (حد أقصى ${Number(g.maxSelect) || 1})</small>
+            </div>
+            ${(g.choices || []).map((ch, cIdx) => {
+              const label = typeof ch === 'string' ? ch : ch.label;
+              const price = typeof ch === 'string' ? 0 : (Number(ch.price) || 0);
+              const checked = selectedArr.includes(cIdx);
+              return `
+                <label class="opt-choice ${checked ? 'selected' : ''}" onclick="toggleModalChoice(${gIdx}, ${cIdx}, ${isRadio}, ${Number(g.maxSelect) || 1})">
+                  <span>
+                    <input type="${isRadio ? 'radio' : 'checkbox'}" ${checked ? 'checked' : ''} readonly />
+                    ${escapeHtml(label)}
+                  </span>
+                  ${price > 0 ? `<strong style="color:#f6c36b;">${price} ر.س</strong>` : ''}
+                </label>
+              `;
+            }).join('')}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function toggleModalChoice(gIdx, cIdx, isRadio, maxSelect) {
+      const current = modalSelections[gIdx] || [];
+      if (isRadio) {
+        modalSelections[gIdx] = [cIdx];
+      } else {
+        if (current.includes(cIdx)) {
+          modalSelections[gIdx] = current.filter(i => i !== cIdx);
+        } else {
+          if (current.length >= maxSelect) {
+            showToast(`الحد الأقصى للاختيار في هذه المجموعة هو ${maxSelect}`);
+            return;
+          }
+          modalSelections[gIdx] = [...current, cIdx];
+        }
+      }
+      renderModalOptions();
+      updateModalPrice();
+    }
+
+    function getUnitConfiguredPrice() {
+      if (!currentProduct) return 0;
+      const groups = Array.isArray(currentProduct.optionGroups) ? currentProduct.optionGroups : [];
+      let base = Number(currentProduct.price) || 0;
+      let hasPricedSelection = false;
+
+      groups.forEach((g, gIdx) => {
+        const picked = modalSelections[gIdx] || [];
+        picked.forEach(cIdx => {
+          const ch = g.choices[cIdx];
+          const chPrice = typeof ch === 'object' ? (Number(ch.price) || 0) : 0;
+          if (chPrice > 0) {
+            if (g.priced && !hasPricedSelection) {
+              base = chPrice;
+              hasPricedSelection = true;
+            } else {
+              base += chPrice;
+            }
+          }
+        });
+      });
+      return base;
+    }
+
+    function changeModalQty(delta) {
+      modalQty = Math.max(1, modalQty + delta);
+      document.getElementById('modalQtyVal').textContent = String(modalQty);
+      updateModalPrice();
+    }
+
+    function updateModalPrice() {
+      const unit = getUnitConfiguredPrice();
+      document.getElementById('modalCalculatedPrice').textContent = String(unit * modalQty);
+    }
+
+    function confirmAddToCart() {
+      const groups = Array.isArray(currentProduct.optionGroups) ? currentProduct.optionGroups : [];
+      const chosenLabels = [];
+
+      for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+        const g = groups[gIdx];
+        const picked = modalSelections[gIdx] || [];
+        if (picked.length < (Number(g.minSelect) || 0)) {
+          showToast(`يرجى الاختيار من: ${g.title}`);
+          return;
+        }
+        picked.forEach(cIdx => {
+          const ch = g.choices[cIdx];
+          chosenLabels.push(typeof ch === 'string' ? ch : ch.label);
+        });
+      }
+
+      const note = document.getElementById('modalItemNote').value.trim();
+      const unitPrice = getUnitConfiguredPrice();
+
+      cart.push({
+        cartId: 'c-' + Date.now() + Math.random().toString(16).slice(2, 6),
+        itemId: currentProduct.id,
+        name: currentProduct.name,
+        optionsText: chosenLabels.join(' • '),
+        note,
+        unitPrice,
+        qty: modalQty
+      });
+
+      saveCart();
+      closeModal('productModal');
+      showToast(`تمت إضافة "${currentProduct.name}" إلى السلة`);
+    }
+
+    function saveCart() {
+      localStorage.setItem(CUSTOMER_CART_KEY, JSON.stringify(cart));
+      updateCartBadges();
+    }
+
+    function updateCartBadges() {
+      const totalItems = cart.reduce((s, c) => s + c.qty, 0);
+      const subTotal = cart.reduce((s, c) => s + c.qty * c.unitPrice, 0);
+
+      document.getElementById('topCartCount').textContent = String(totalItems);
+      document.getElementById('floatCount').textContent = String(totalItems);
+      document.getElementById('floatTotal').textContent = `${subTotal} ر.س`;
+
+      const bar = document.getElementById('floatingCartBar');
+      bar.style.display = totalItems > 0 ? 'flex' : 'none';
+    }
+
+    /* السلة وإتمام الطلب */
+    function openCartModal() {
+      renderCartModal();
+      document.getElementById('cartModal').classList.add('open');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('open');
+    }
+
+    function changeCartQty(idx, delta) {
+      if (!cart[idx]) return;
+      cart[idx].qty += delta;
+      if (cart[idx].qty <= 0) {
+        cart.splice(idx, 1);
+      }
+      saveCart();
+      renderCartModal();
+    }
+
+    function renderCartModal() {
+      const listEl = document.getElementById('cartItemsList');
+      const checkoutEl = document.getElementById('checkoutSection');
+
+      if (!cart.length) {
+        listEl.innerHTML = '<div style="text-align:center; padding:24px; color:#cbb4b4;">السلة فارغة حالياً — اختر أصنافك اللذيذة من المنيو.</div>';
+        checkoutEl.style.display = 'none';
+        return;
+      }
+
+      listEl.innerHTML = cart.map((c, idx) => `
+        <div class="cart-row">
+          <div>
+            <strong>${escapeHtml(c.name)}</strong>
+            ${c.optionsText ? `<div style="font-size:12px; color:#f6c36b;">${escapeHtml(c.optionsText)}</div>` : ''}
+            ${c.note ? `<div style="font-size:11px; color:#bfa6a6;">ملاحظة: ${escapeHtml(c.note)}</div>` : ''}
+            <div style="font-size:13px; margin-top:4px;">${c.unitPrice * c.qty} ر.س</div>
+          </div>
+          <div class="qty-controls">
+            <button type="button" onclick="changeCartQty(${idx}, -1)">-</button>
+            <strong>${c.qty}</strong>
+            <button type="button" onclick="changeCartQty(${idx}, 1)">+</button>
+          </div>
+        </div>
+      `).join('');
+
+      checkoutEl.style.display = 'block';
+
+      const isDelivery = orderMode === 'DELIVERY';
+      document.getElementById('deliveryFields').style.display = isDelivery ? 'block' : 'none';
+      document.getElementById('pickupNotice').style.display = isDelivery ? 'none' : 'block';
+
+      if (isDelivery) {
+        const activeDistricts = storeData.districts.filter(d => d.enabled !== false);
+        const sel = document.getElementById('checkoutDistrict');
+        const prev = sel.value;
+        sel.innerHTML = activeDistricts.map(d => `
+          <option value="${escapeHtml(d.id)}">
+            ${escapeHtml(d.name)} — رسوم التوصيل: ${Number(d.fee)} ر.س (الحد الأدنى: ${Number(d.minOrder)} ر.س)
+          </option>
+        `).join('');
+        if (prev && activeDistricts.some(d => d.id === prev)) sel.value = prev;
+      } else {
+        document.getElementById('pickupBranchText').textContent = `${storeData.branch.name} — ${storeData.branch.address}`;
+        document.getElementById('pickupMapLink').href = storeData.branch.mapUrl || 'https://maps.google.com/?q=21.5833,39.2083';
+      }
+
+      onDistrictChange();
+    }
+
+    function onDistrictChange() {
+      const subTotal = cart.reduce((s, c) => s + c.qty * c.unitPrice, 0);
+      const isDelivery = orderMode === 'DELIVERY';
+      let deliveryFee = 0;
+      let minOrder = 0;
+
+      if (isDelivery) {
+        const distId = document.getElementById('checkoutDistrict').value;
+        const dist = storeData.districts.find(d => d.id === distId);
+        if (dist) {
+          deliveryFee = Number(dist.fee) || 0;
+          minOrder = Number(dist.minOrder) || 0;
+        }
+      }
+
+      const grandTotal = subTotal + deliveryFee;
+      document.getElementById('cartSummaryBox').innerHTML = `
+        <div class="summary-line"><span>مجموع الأصناف:</span><strong>${subTotal} ر.س</strong></div>
+        ${isDelivery ? `<div class="summary-line"><span>رسوم التوصيل:</span><strong>${deliveryFee} ر.س</strong></div>` : ''}
+        <div class="summary-line" style="border-top:1px dashed #593535; padding-top:6px; font-size:15px; color:#f6c36b;">
+          <span>الإجمالي النهائي:</span><strong>${grandTotal} ر.س</strong>
+        </div>
+      `;
+
+      const warnEl = document.getElementById('minOrderWarning');
+      const submitBtn = document.getElementById('submitOrderBtn');
+
+      if (!storeData.storeOpen || (isDelivery && !storeData.deliveryOpen) || (!isDelivery && !storeData.pickupOpen)) {
+        warnEl.style.display = 'block';
+        warnEl.textContent = 'عذراً، استقبال الطلبات مغلق حالياً.';
+        submitBtn.disabled = true;
+      } else if (isDelivery && subTotal < minOrder) {
+        warnEl.style.display = 'block';
+        warnEl.textContent = `الحد الأدنى للطلب في هذا الحي هو ${minOrder} ر.س (المتبقي: ${minOrder - subTotal} ر.س).`;
+        submitBtn.disabled = true;
+      } else {
+        warnEl.style.display = 'none';
+        submitBtn.disabled = false;
+      }
+    }
+
+    function submitCustomerOrder() {
+      readAdminStore();
+      const isDelivery = orderMode === 'DELIVERY';
+      const custName = document.getElementById('checkoutCustomerName').value.trim() || 'عميل الرواق';
+      const custPhone = document.getElementById('checkoutCustomerPhone').value.trim();
+      const payment = document.getElementById('checkoutPayment').value;
+
+      if (!custPhone || custPhone.length < 9) {
+        showToast('يرجى إدخال رقم جوال صحيح للتواصل');
+        return;
+      }
+
+      let districtName = 'استلام من الفرع';
+      let nationalAddress = '';
+      let deliveryFee = 0;
+
+      if (isDelivery) {
+        const distId = document.getElementById('checkoutDistrict').value;
+        const dist = storeData.districts.find(d => d.id === distId);
+        if (!dist) {
+          showToast('يرجى اختيار الحي');
+          return;
+        }
+        districtName = dist.name;
+        deliveryFee = Number(dist.fee) || 0;
+        nationalAddress = document.getElementById('checkoutNationalAddress').value.trim();
+        if (!nationalAddress) {
+          showToast('العنوان الوطني إلزامي لإتمام طلب التوصيل');
+          return;
+        }
+      }
+
+      const subTotal = cart.reduce((s, c) => s + c.qty * c.unitPrice, 0);
+      const total = subTotal + deliveryFee;
+
+      const seqNum = Number(storeData.nextOrderSeq) || 1001;
+      storeData.nextOrderSeq = seqNum + 1;
+      const orderId = String(seqNum);
+
+      const itemsLines = cart.map(c => {
+        const opts = c.optionsText ? ` (${c.optionsText})` : '';
+        const note = c.note ? ` [ملاحظة: ${c.note}]` : '';
+        return `• ${c.qty}x ${c.name}${opts}${note}`;
+      }).join('\n');
+
+      const customerHeader = isDelivery
+        ? `${custName} (${custPhone}) - حي ${districtName} | العنوان الوطني: ${nationalAddress} | الدفع: ${payment}`
+        : `${custName} (${custPhone}) - استلام من ${storeData.branch.name} | الدفع: ${payment}`;
+
+      const newOrder = {
+        id: orderId,
+        type: isDelivery ? 'DELIVERY' : 'PICKUP',
+        customer: customerHeader,
+        district: districtName,
+        itemsSummary: itemsLines,
+        total,
+        status: 'NEW',
+        createdAt: new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
+      };
+
+      storeData.orders.unshift(newOrder);
+      localStorage.setItem(SHARED_STATE_KEY, JSON.stringify(storeData));
+      localStorage.setItem(LAST_ORDER_KEY, orderId);
+
+      cart = [];
+      saveCart();
+      closeModal('cartModal');
+      renderHeaderAndMode();
+      openTrackerModal();
+      showToast(`تم إرسال طلبك بنجاح! رقم الطلب #${orderId}`);
+    }
+
+    function openTrackerModal() {
+      readAdminStore();
+      const orderId = localStorage.getItem(LAST_ORDER_KEY);
+      const ord = storeData.orders.find(o => o.id === orderId);
+      const box = document.getElementById('trackerContent');
+
+      if (!ord) {
+        box.innerHTML = '<div style="color:#cbb4b4; text-align:center; padding:18px;">لا يوجد طلب نشط حالياً.</div>';
+      } else {
+        const statusMap = {
+          NEW: 'بانتظار قبول المطعم لطلبك...',
+          PREPARING: 'تم قبول طلبك وهو قيد التحضير الآن في المطبخ',
+          READY: 'طلبك جاهز للاستلام من فرع الصفا',
+          OUT: 'طلبك خرج مع المندوب وفي الطريق إليك',
+          DONE: 'تم تسليم الطلب بنجاح — بالعافية!',
+          REJECTED: 'عذراً، تعذر قبول الطلب من الفرع'
+        };
+        box.innerHTML = `
+          <div style="background:#190e0e; border:1px solid #4a2a2a; border-radius:10px; padding:14px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <strong style="font-size:17px; color:#f6c36b;">طلب رقم #${escapeHtml(ord.id)}</strong>
+              <span class="pill pill-info">${ord.type === 'DELIVERY' ? 'توصيل' : 'استلام من الفرع'}</span>
+            </div>
+            <div style="font-size:14px; color:#9ef0b8; font-weight:bold; margin-bottom:10px;">
+              ${statusMap[ord.status] || ord.status}
+            </div>
+            <div style="font-size:13px; white-space:pre-line; background:#140b0b; padding:10px; border-radius:8px; margin-bottom:10px;">
+              ${escapeHtml(ord.itemsSummary)}
+            </div>
+            <div style="display:flex; justify-content:space-between; font-weight:bold;">
+              <span>الإجمالي:</span>
+              <span style="color:#f6c36b;">${Number(ord.total)} ر.س</span>
+            </div>
+          </div>
+        `;
+      }
+
+      document.getElementById('trackerModal').classList.add('open');
+    }
+
+    // التشغيل والتحديث التلقائي مع لوحة الإدارة
+    readAdminStore();
+    renderHeaderAndMode();
+    renderCategoriesAndMenu();
+    updateCartBadges();
+
+    window.addEventListener('storage', (e) => {
+      if (e.key === SHARED_STATE_KEY) {
+        readAdminStore();
+        renderHeaderAndMode();
+        renderCategoriesAndMenu();
+      }
+    });
+  </script>
+</body>
+</html>
