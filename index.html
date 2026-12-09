@@ -76,33 +76,14 @@
       gap: 12px;
       align-items: end;
     }
-    .verify-result-box {
+    .zone-banner {
       margin-top: 10px;
       padding: 10px 14px;
       border-radius: 9px;
       background: #190e0e;
-      border: 1px solid #4a2a2a;
-      font-size: 13px;
-      display: none;
-    }
-    .verify-result-box.ok {
-      display: block;
-      border-color: #2e854b;
+      border: 1px solid #2e854b;
       color: #9ef0b8;
-    }
-    .verify-result-box.err {
-      display: block;
-      border-color: #9c2b2b;
-      color: #ffb3b3;
-    }
-
-    .fallback-district-box {
-      margin-top: 10px;
-      padding: 12px;
-      border-radius: 9px;
-      background: #1c1010;
-      border: 1px dashed #c88a2b;
-      display: none;
+      font-size: 13px;
     }
 
     .branch-bar {
@@ -192,9 +173,8 @@
 
     button { border: none; border-radius: 8px; font-weight: bold; cursor: pointer; transition: 0.15s; }
     button:hover:not(:disabled) { opacity: 0.92; }
-    .btn-primary { background: #c88a2b; color: #160e0e; padding: 10px 14px; font-size: 13px; }
+    .btn-primary { background: #c88a2b; color: #160e0e; padding: 10px 16px; font-size: 13px; white-space: nowrap; }
     .btn-secondary { background: #3b2424; color: #fff; border: 1px solid #6b4141; padding: 8px 12px; font-size: 13px; }
-    .btn-verify { background: #236b3b; color: #fff; padding: 10px 14px; font-size: 13px; white-space: nowrap; }
 
     .floating-cart-bar {
       position: fixed;
@@ -271,11 +251,11 @@
     }
     .opt-choice input { width: auto; margin-left: 8px; }
 
-    label.field-label { display: block; margin-bottom: 5px; font-size: 13px; color: #e5d4d4; }
+    label.field-label { display: block; margin-bottom: 6px; font-size: 13px; color: #e5d4d4; }
     .req { color: #ff8787; font-weight: bold; }
     input, select, textarea {
       width: 100%;
-      padding: 10px;
+      padding: 10px 12px;
       border-radius: 8px;
       border: 1px solid #5c3535;
       background: #170d0d;
@@ -362,14 +342,16 @@
     </div>
 
     <section id="deliveryAddressSection" class="delivery-quick-box">
-      <h3 style="margin-bottom:10px;">بيانات التوصيل والتحقق من سعر التوصيل</h3>
+      <h3 style="margin-bottom:10px;">بيانات التوصيل</h3>
       <div class="delivery-grid">
         <div>
-          <label class="field-label">العنوان الوطني المختصر (سُبل) <span class="req">* (إلزامي)</span></label>
-          <div style="display:flex; gap:8px;">
-            <input id="quickNationalAddress" type="text" style="margin-bottom:0; text-transform:uppercase;" placeholder="مثال: JBNB7123 أو JDBA6339" oninput="onAddressInputChanged()" />
-            <button type="button" class="btn-verify" onclick="verifyDeliveryPrice()">تحقق من سعر التوصيل</button>
-          </div>
+          <label class="field-label">اختر الحي <span class="req">* (إلزامي)</span></label>
+          <select id="quickDistrictSelect" style="margin-bottom:0;" onchange="onDistrictChange('quickDistrictSelect')"></select>
+        </div>
+
+        <div>
+          <label class="field-label">رابط موقع المنزل (Google Maps) <span class="req">* (إلزامي)</span></label>
+          <input id="quickMapLink" type="url" style="margin-bottom:0;" placeholder="https://maps.google.com/?q=..." oninput="syncCustomerFields('mapLink', this.value)" />
         </div>
 
         <div>
@@ -378,25 +360,12 @@
         </div>
 
         <div>
-          <label class="field-label">رابط موقع المنزل (Google Maps)</label>
-          <input id="quickMapLink" type="url" style="margin-bottom:0;" placeholder="https://maps.google.com/?q=..." oninput="syncCustomerFields('mapLink', this.value)" />
-        </div>
-
-        <div>
-          <label class="field-label">تفاصيل المنزل / العمارة / الدور</label>
+          <label class="field-label">تفاصيل المنزل / العمارة / الدور (اختياري)</label>
           <input id="quickHouseDetails" type="text" style="margin-bottom:0;" placeholder="رقم الفيلا أو العمارة، الدور، علامة قريبة" oninput="syncCustomerFields('details', this.value)" />
         </div>
       </div>
 
-      <div id="deliveryVerifyResult" class="verify-result-box"></div>
-
-      <div id="quickFallbackDistrictBox" class="fallback-district-box">
-        <label class="field-label" style="color:#f6c36b;">العنوان المختصر جديد — حدد الحي في جدة لربطه وحفظه تلقائياً:</label>
-        <div style="display:flex; gap:8px;">
-          <select id="quickDistrictSelect" style="margin-bottom:0;"></select>
-          <button type="button" class="btn-primary" onclick="bindShortCodeToSelectedDistrict('quickDistrictSelect')">تأكيد الحي وحساب التوصيل</button>
-        </div>
-      </div>
+      <div id="quickZoneBanner" class="zone-banner"></div>
     </section>
 
     <div class="branch-bar" id="branchBar"></div>
@@ -449,26 +418,13 @@
         <hr style="border:0; border-top:1px solid #3c2222; margin:14px 0;" />
 
         <div id="deliveryFields">
-          <label class="field-label">العنوان الوطني المختصر (سُبل) <span class="req">* (إلزامي)</span></label>
-          <div style="display:flex; gap:8px;">
-            <input id="checkoutNationalAddress" type="text" style="text-transform:uppercase;" placeholder="مثال: JBNB7123" oninput="syncCustomerFields('nationalAddress', this.value)" />
-            <button type="button" class="btn-verify" onclick="verifyDeliveryPrice()">تحقق من سعر التوصيل</button>
-          </div>
+          <label class="field-label">اختر الحي <span class="req">* (إلزامي)</span></label>
+          <select id="modalDistrictSelect" onchange="onDistrictChange('modalDistrictSelect')"></select>
 
-          <div id="modalVerifyResult" class="verify-result-box"></div>
-
-          <div id="modalFallbackDistrictBox" class="fallback-district-box">
-            <label class="field-label" style="color:#f6c36b;">حدد الحي في جدة لربطه بهذا العنوان المختصر وحفظه:</label>
-            <div style="display:flex; gap:8px;">
-              <select id="modalDistrictSelect" style="margin-bottom:0;"></select>
-              <button type="button" class="btn-primary" onclick="bindShortCodeToSelectedDistrict('modalDistrictSelect')">تأكيد الحي</button>
-            </div>
-          </div>
-
-          <label class="field-label">رابط موقع المنزل (Google Maps)</label>
+          <label class="field-label">رابط موقع المنزل (Google Maps) <span class="req">* (إلزامي)</span></label>
           <input id="checkoutMapLink" type="url" placeholder="https://maps.google.com/?q=..." oninput="syncCustomerFields('mapLink', this.value)" />
 
-          <label class="field-label">تفاصيل المنزل / العمارة / الشارع</label>
+          <label class="field-label">تفاصيل المنزل / العمارة / الشارع (اختياري)</label>
           <input id="checkoutHouseDetails" type="text" placeholder="رقم المنزل أو العمارة، الشقة، وصف الوصول" oninput="syncCustomerFields('details', this.value)" />
         </div>
 
@@ -518,201 +474,57 @@
     const SHARED_STATE_KEY = 'ALREWAQ_STORE_V2_FULL_STATE_V5';
     const CUSTOMER_CART_KEY = 'ALREWAQ_CUSTOMER_CART_V1';
     const LAST_ORDER_KEY = 'ALREWAQ_LAST_CUSTOMER_ORDER_ID';
-    const SAVED_SHORT_CODES_KEY = 'ALREWAQ_SAVED_SHORT_CODES_V1';
 
-    const BASE_SHORT_CODE_TO_DISTRICT = {
-      'JDBA6339': 'البوادي',
-      'JDJA7801': 'المنار',
-      'JBNB7123': 'النسيم'
-    };
-
-    const ALL_JEDDAH_DISTRICTS_LIST = [
+    const ALLOWED_DISTRICTS_LIST = [
       { name: 'الصفا', fee: 10, minOrder: 10 },
       { name: 'المروة', fee: 15, minOrder: 15 },
-      { name: 'النسيم', fee: 15, minOrder: 20 },
-      { name: 'البوادي', fee: 15, minOrder: 20 },
-      { name: 'الفيصلية', fee: 15, minOrder: 20 },
-      { name: 'الربوة', fee: 15, minOrder: 20 },
-      { name: 'النزهة', fee: 15, minOrder: 20 },
       { name: 'الرحاب', fee: 15, minOrder: 20 },
-      { name: 'المنار', fee: 15, minOrder: 20 },
-      { name: 'الأجواد', fee: 15, minOrder: 20 },
+      { name: 'الواحة', fee: 18, minOrder: 25 },
+      { name: 'التوفيق', fee: 20, minOrder: 25 },
       { name: 'السامر', fee: 15, minOrder: 20 },
-      { name: 'الريان', fee: 15, minOrder: 20 },
-      { name: 'الكوثر', fee: 15, minOrder: 20 },
-      { name: 'السلامة', fee: 15, minOrder: 20 },
-      { name: 'الروضة', fee: 15, minOrder: 20 },
-      { name: 'الزهرة', fee: 15, minOrder: 20 },
-      { name: 'الخالدية', fee: 15, minOrder: 20 },
+      { name: 'الأجواد', fee: 15, minOrder: 20 },
+      { name: 'المنتزه', fee: 18, minOrder: 25 },
+      { name: 'بريمان', fee: 18, minOrder: 25 },
+      { name: 'النزهة', fee: 15, minOrder: 20 },
+      { name: 'الربوة', fee: 15, minOrder: 20 },
+      { name: 'الفيصلية', fee: 15, minOrder: 20 },
+      { name: 'البوادي', fee: 15, minOrder: 20 },
       { name: 'العزيزية', fee: 15, minOrder: 20 },
       { name: 'مشرفة', fee: 15, minOrder: 20 },
       { name: 'بني مالك', fee: 15, minOrder: 20 },
+      { name: 'النسيم', fee: 15, minOrder: 20 },
       { name: 'الورود', fee: 15, minOrder: 20 },
-      { name: 'الأندلس', fee: 18, minOrder: 25 },
-      { name: 'الحمراء', fee: 18, minOrder: 25 },
       { name: 'الشرفية', fee: 18, minOrder: 25 },
-      { name: 'الرويس', fee: 18, minOrder: 25 },
-      { name: 'السليمانية', fee: 18, minOrder: 25 },
       { name: 'الفيحاء', fee: 18, minOrder: 25 },
+      { name: 'السليمانية', fee: 18, minOrder: 25 },
       { name: 'الجامعة', fee: 18, minOrder: 25 },
       { name: 'الروابي', fee: 18, minOrder: 25 },
-      { name: 'الثغر', fee: 18, minOrder: 25 },
-      { name: 'الكندرة', fee: 18, minOrder: 25 },
-      { name: 'البغدادية الشرقية', fee: 18, minOrder: 25 },
-      { name: 'البغدادية الغربية', fee: 18, minOrder: 25 },
-      { name: 'الهنداوية', fee: 20, minOrder: 25 },
-      { name: 'السبيل', fee: 20, minOrder: 25 },
-      { name: 'الصحيفة', fee: 20, minOrder: 25 },
-      { name: 'العمارية', fee: 20, minOrder: 25 },
-      { name: 'البلد', fee: 20, minOrder: 25 },
-      { name: 'المظلوم', fee: 20, minOrder: 25 },
-      { name: 'الشام', fee: 20, minOrder: 25 },
-      { name: 'اليمن', fee: 20, minOrder: 25 },
-      { name: 'البحر', fee: 20, minOrder: 25 },
-      { name: 'المنتزه', fee: 18, minOrder: 25 },
-      { name: 'أم حبلين الشرقية', fee: 18, minOrder: 25 },
-      { name: 'أم حبلين الغربية', fee: 18, minOrder: 25 },
-      { name: 'بريمان', fee: 18, minOrder: 25 },
-      { name: 'التلال', fee: 18, minOrder: 25 },
-      { name: 'الحجاز', fee: 18, minOrder: 25 },
-      { name: 'الرواسي', fee: 18, minOrder: 25 },
-      { name: 'العسلاء', fee: 18, minOrder: 25 },
-      { name: 'الحمدانية', fee: 20, minOrder: 25 },
-      { name: 'الصالحية', fee: 20, minOrder: 25 },
-      { name: 'الفروسية', fee: 20, minOrder: 25 },
-      { name: 'البشائر', fee: 20, minOrder: 25 },
-      { name: 'الرحمانية', fee: 20, minOrder: 25 },
-      { name: 'الفلاح', fee: 20, minOrder: 25 },
-      { name: 'التوفيق', fee: 20, minOrder: 25 },
-      { name: 'المودة', fee: 20, minOrder: 25 },
-      { name: 'البيان', fee: 20, minOrder: 25 },
-      { name: 'الندى', fee: 20, minOrder: 25 },
-      { name: 'الوداد', fee: 20, minOrder: 25 },
-      { name: 'الصفوة', fee: 20, minOrder: 25 },
-      { name: 'البدور', fee: 20, minOrder: 25 },
-      { name: 'الوفاء', fee: 20, minOrder: 25 },
-      { name: 'الرياض', fee: 20, minOrder: 25 },
-      { name: 'الصفحة', fee: 20, minOrder: 25 },
-      { name: 'المجد', fee: 20, minOrder: 25 },
-      { name: 'رضوى', fee: 20, minOrder: 25 },
-      { name: 'البوادر', fee: 20, minOrder: 25 },
-      { name: 'أم سدرة', fee: 20, minOrder: 25 },
-      { name: 'الهجرة', fee: 20, minOrder: 25 },
-      { name: 'المحاميد', fee: 20, minOrder: 25 },
-      { name: 'الحرازات', fee: 22, minOrder: 30 },
-      { name: 'الشروق', fee: 20, minOrder: 25 },
-      { name: 'الواحة', fee: 18, minOrder: 25 },
-      { name: 'قويزة', fee: 20, minOrder: 25 },
-      { name: 'المنتزهات', fee: 20, minOrder: 25 },
+      { name: 'أبرق الرغامة', fee: 20, minOrder: 25 },
       { name: 'النخيل', fee: 18, minOrder: 25 },
-      { name: 'السليمانية الشرقية', fee: 18, minOrder: 25 },
-      { name: 'أم السلم', fee: 22, minOrder: 30 },
-      { name: 'الرغامة', fee: 20, minOrder: 25 },
-      { name: 'كتانة', fee: 20, minOrder: 25 },
-      { name: 'الحفنة', fee: 20, minOrder: 25 },
-      { name: 'القوس', fee: 20, minOrder: 25 },
-      { name: 'مريخ', fee: 20, minOrder: 25 },
-      { name: 'الشاطئ', fee: 18, minOrder: 25 },
+      { name: 'البغدادية', fee: 18, minOrder: 25 },
+      { name: 'الرويس', fee: 18, minOrder: 25 },
+      { name: 'السلامة', fee: 15, minOrder: 20 },
+      { name: 'الروضة', fee: 15, minOrder: 20 },
       { name: 'النعيم', fee: 15, minOrder: 20 },
       { name: 'النهضة', fee: 15, minOrder: 20 },
       { name: 'المحمدية', fee: 18, minOrder: 25 },
       { name: 'البساتين', fee: 18, minOrder: 25 },
       { name: 'المرجان', fee: 20, minOrder: 25 },
-      { name: 'الأصالة', fee: 20, minOrder: 25 },
       { name: 'أبحر الجنوبية', fee: 22, minOrder: 30 },
-      { name: 'مطار الملك عبدالعزيز', fee: 20, minOrder: 25 },
-      { name: 'أبحر الشمالية', fee: 25, minOrder: 35 },
-      { name: 'الأمواج', fee: 25, minOrder: 35 },
-      { name: 'البحيرات', fee: 25, minOrder: 35 },
-      { name: 'الخليج', fee: 25, minOrder: 35 },
-      { name: 'الزمرد', fee: 25, minOrder: 35 },
-      { name: 'الزهور', fee: 25, minOrder: 35 },
-      { name: 'الشراع', fee: 25, minOrder: 35 },
-      { name: 'الصواري', fee: 25, minOrder: 35 },
-      { name: 'الفردوس', fee: 25, minOrder: 35 },
-      { name: 'الفنار', fee: 25, minOrder: 35 },
-      { name: 'اللؤلؤ', fee: 25, minOrder: 35 },
-      { name: 'المنارات', fee: 25, minOrder: 35 },
-      { name: 'النجمة', fee: 25, minOrder: 35 },
-      { name: 'النور', fee: 25, minOrder: 35 },
-      { name: 'الياقوت', fee: 25, minOrder: 35 },
-      { name: 'خليج سلمان', fee: 28, minOrder: 40 },
-      { name: 'طيبة', fee: 25, minOrder: 35 },
-      { name: 'الرحيلي', fee: 25, minOrder: 35 },
-      { name: 'الجزيرة', fee: 25, minOrder: 35 },
-      { name: 'الدرة', fee: 28, minOrder: 40 },
-      { name: 'الربيع', fee: 25, minOrder: 35 },
-      { name: 'الشرقية', fee: 25, minOrder: 35 },
-      { name: 'الشويضي', fee: 25, minOrder: 35 },
-      { name: 'العبير', fee: 25, minOrder: 35 },
-      { name: 'العشيرية', fee: 25, minOrder: 35 },
-      { name: 'العقيق', fee: 25, minOrder: 35 },
-      { name: 'الغدير', fee: 25, minOrder: 35 },
-      { name: 'الغربية', fee: 25, minOrder: 35 },
-      { name: 'الفرقان', fee: 25, minOrder: 35 },
-      { name: 'المجامع', fee: 25, minOrder: 35 },
-      { name: 'المروج', fee: 25, minOrder: 35 },
-      { name: 'المزيرعة', fee: 25, minOrder: 35 },
-      { name: 'الهزاعية', fee: 25, minOrder: 35 },
-      { name: 'اليسر', fee: 25, minOrder: 35 },
-      { name: 'طابة', fee: 25, minOrder: 35 },
-      { name: 'قباء', fee: 25, minOrder: 35 },
-      { name: 'ذهبان', fee: 30, minOrder: 45 },
-      { name: 'ثول', fee: 35, minOrder: 50 },
-      { name: 'النزلة اليمانية', fee: 20, minOrder: 25 },
-      { name: 'النزلة الشرقية', fee: 20, minOrder: 25 },
-      { name: 'غليل', fee: 20, minOrder: 25 },
-      { name: 'القريات', fee: 20, minOrder: 25 },
-      { name: 'الثعالبة', fee: 20, minOrder: 25 },
-      { name: 'الفاروق', fee: 20, minOrder: 25 },
-      { name: 'بترومين', fee: 22, minOrder: 30 },
-      { name: 'مدائن الفهد', fee: 20, minOrder: 25 },
-      { name: 'الوزيرية', fee: 22, minOrder: 30 },
-      { name: 'الأمير فواز الجنوبي', fee: 22, minOrder: 30 },
-      { name: 'الأمير فواز الشمالي', fee: 22, minOrder: 30 },
-      { name: 'الأمير عبد المجيد', fee: 22, minOrder: 30 },
-      { name: 'العدل', fee: 22, minOrder: 30 },
-      { name: 'الفضل', fee: 22, minOrder: 30 },
-      { name: 'المحجر', fee: 22, minOrder: 30 },
-      { name: 'الأجاويد', fee: 25, minOrder: 35 },
-      { name: 'كيلو 14', fee: 22, minOrder: 30 },
-      { name: 'الهدى', fee: 25, minOrder: 35 },
-      { name: 'السنابل', fee: 25, minOrder: 35 },
-      { name: 'الجوهرة', fee: 25, minOrder: 35 },
-      { name: 'الخمرة', fee: 28, minOrder: 40 },
-      { name: 'الفضيلة', fee: 28, minOrder: 40 },
-      { name: 'أبو جعالة', fee: 25, minOrder: 35 },
-      { name: 'الأثير', fee: 25, minOrder: 35 },
-      { name: 'البركة', fee: 25, minOrder: 35 },
-      { name: 'التضامن', fee: 25, minOrder: 35 },
-      { name: 'التعاون', fee: 25, minOrder: 35 },
-      { name: 'الرحمة', fee: 25, minOrder: 35 },
-      { name: 'الرهناء', fee: 25, minOrder: 35 },
-      { name: 'السهل', fee: 25, minOrder: 35 },
-      { name: 'الشفاء', fee: 25, minOrder: 35 },
-      { name: 'العسيلة', fee: 25, minOrder: 35 },
-      { name: 'العليا', fee: 25, minOrder: 35 },
-      { name: 'الكرامة', fee: 25, minOrder: 35 },
-      { name: 'المرسلات', fee: 25, minOrder: 35 },
-      { name: 'المستقبل', fee: 25, minOrder: 35 },
-      { name: 'الرابية', fee: 25, minOrder: 35 },
-      { name: 'الرمال', fee: 25, minOrder: 35 },
-      { name: 'الساحل', fee: 25, minOrder: 35 },
-      { name: 'السروات', fee: 25, minOrder: 35 },
-      { name: 'السرور', fee: 25, minOrder: 35 },
-      { name: 'الصناعية', fee: 25, minOrder: 35 },
-      { name: 'الضاحية', fee: 25, minOrder: 35 },
-      { name: 'القرينية', fee: 28, minOrder: 40 },
-      { name: 'القوزين', fee: 28, minOrder: 40 },
-      { name: 'المرسى', fee: 25, minOrder: 35 },
-      { name: 'المسرة', fee: 25, minOrder: 35 },
-      { name: 'المليساء', fee: 28, minOrder: 40 },
-      { name: 'الموج', fee: 25, minOrder: 35 },
-      { name: 'الوادي', fee: 25, minOrder: 35 },
-      { name: 'قاعدة الملك فيصل', fee: 25, minOrder: 35 }
+      { name: 'الريان', fee: 15, minOrder: 20 },
+      { name: 'الكوثر', fee: 15, minOrder: 20 },
+      { name: 'الحمدانية', fee: 20, minOrder: 25 },
+      { name: 'وجهة روشن', fee: 22, minOrder: 30 },
+      { name: 'الفلاح', fee: 20, minOrder: 25 },
+      { name: 'حي الشاطئ', fee: 18, minOrder: 25 },
+      { name: 'الأندلس', fee: 18, minOrder: 25 },
+      { name: 'الخالدية', fee: 15, minOrder: 20 },
+      { name: 'المنار', fee: 15, minOrder: 20 },
+      { name: 'مريخ', fee: 20, minOrder: 25 },
+      { name: 'التيسير', fee: 20, minOrder: 25 }
     ];
 
-    const FALLBACK_DISTRICTS = ALL_JEDDAH_DISTRICTS_LIST.map((d, idx) => ({
+    const FALLBACK_DISTRICTS = ALLOWED_DISTRICTS_LIST.map((d, idx) => ({
       id: `jd-${idx + 1}`,
       name: d.name,
       code: `JED-${String(idx + 1).padStart(3, '0')}`,
@@ -976,46 +788,36 @@
     let currentProduct = null;
     let modalQty = 1;
     let modalSelections = {};
-    let verifiedDeliveryZone = null;
+    let selectedDistrictName = 'الصفا';
 
-    function getShortCodeMap() {
-      try {
-        const saved = JSON.parse(localStorage.getItem(SAVED_SHORT_CODES_KEY) || '{}');
-        return { ...BASE_SHORT_CODE_TO_DISTRICT, ...saved };
-      } catch (e) {
-        return { ...BASE_SHORT_CODE_TO_DISTRICT };
+    function getAllowedDistricts() {
+      const remoteMap = new Map();
+      if (Array.isArray(storeData.districts)) {
+        storeData.districts.forEach(d => {
+          if (d && d.name) remoteMap.set(d.name, d);
+        });
       }
+
+      return ALLOWED_DISTRICTS_LIST.map((base, idx) => {
+        const override = remoteMap.get(base.name);
+        return {
+          id: override && override.id ? override.id : `jd-${idx + 1}`,
+          name: base.name,
+          code: override && override.code ? override.code : `JED-${String(idx + 1).padStart(3, '0')}`,
+          fee: override && override.fee !== undefined ? Number(override.fee) : base.fee,
+          minOrder: override && override.minOrder !== undefined ? Number(override.minOrder) : base.minOrder,
+          enabled: override && override.enabled !== undefined ? Boolean(override.enabled) : true
+        };
+      });
     }
 
-    async function saveShortCodeMapping(shortCode, districtName) {
-      if (!shortCode || !districtName) return;
-      try {
-        const saved = JSON.parse(localStorage.getItem(SAVED_SHORT_CODES_KEY) || '{}');
-        saved[shortCode] = districtName;
-        localStorage.setItem(SAVED_SHORT_CODES_KEY, JSON.stringify(saved));
-      } catch (e) {}
-
-      try {
-        await fetch(`${FIREBASE_DB_URL}/shortCodes/${encodeURIComponent(shortCode)}.json`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(districtName)
-        });
-      } catch (e) {}
+    function getActiveDistrictObj() {
+      const list = getAllowedDistricts();
+      return list.find(d => d.name === selectedDistrictName) || list[0];
     }
 
     function applyStoreSnapshot(parsed) {
       if (!parsed || typeof parsed !== 'object') return;
-      const mergedDistricts = (Array.isArray(parsed.districts) && parsed.districts.length)
-        ? [...parsed.districts]
-        : [...FALLBACK_DISTRICTS];
-
-      FALLBACK_DISTRICTS.forEach(fd => {
-        if (!mergedDistricts.some(d => d.name === fd.name)) {
-          mergedDistricts.push(fd);
-        }
-      });
-
       const firebaseOrders = parsed.orders
         ? (Array.isArray(parsed.orders) ? parsed.orders : Object.values(parsed.orders))
         : [];
@@ -1031,21 +833,14 @@
         settings: { ...FALLBACK_STORE.settings, ...(parsed.settings || {}) },
         categories: (Array.isArray(parsed.categories) && parsed.categories.length) ? parsed.categories : FALLBACK_STORE.categories,
         items: (Array.isArray(parsed.items) && parsed.items.length) ? parsed.items : FALLBACK_STORE.items,
-        districts: mergedDistricts,
         orders: firebaseOrders.length ? firebaseOrders : (Array.isArray(storeData.orders) ? storeData.orders : [])
       };
-
-      if (parsed.shortCodes && typeof parsed.shortCodes === 'object') {
-        try {
-          const localSaved = JSON.parse(localStorage.getItem(SAVED_SHORT_CODES_KEY) || '{}');
-          localStorage.setItem(SAVED_SHORT_CODES_KEY, JSON.stringify({ ...localSaved, ...parsed.shortCodes }));
-        } catch (e) {}
-      }
 
       localStorage.setItem(SHARED_STATE_KEY, JSON.stringify(storeData));
       populateDistrictSelects();
       renderHeaderAndMode();
       renderCategoriesAndMenu();
+      updateZoneBanner();
       if (document.getElementById('cartModal').classList.contains('open')) {
         renderCartSummary();
       }
@@ -1065,6 +860,7 @@
       populateDistrictSelects();
       renderHeaderAndMode();
       renderCategoriesAndMenu();
+      updateZoneBanner();
     }
 
     async function syncFromFirebase() {
@@ -1081,15 +877,52 @@
     }
 
     function populateDistrictSelects() {
-      const enabledDistricts = storeData.districts.filter(d => d.enabled !== false);
-      const optionsHtml = enabledDistricts.map(d =>
-        `<option value="${escapeHtml(d.name)}">${escapeHtml(d.name)} (التوصيل: ${Number(d.fee)} ر.س | الحد الأدنى: ${Number(d.minOrder)} ر.س)</option>`
-      ).join('');
+      const list = getAllowedDistricts();
+      const optionsHtml = list.map(d => {
+        const disabledAttr = d.enabled === false ? 'disabled' : '';
+        const statusSuffix = d.enabled === false ? ' (متوقف حالياً)' : '';
+        return `<option value="${escapeHtml(d.name)}" ${disabledAttr}>${escapeHtml(d.name)} — التوصيل: ${Number(d.fee)} ر.س (الحد الأدنى: ${Number(d.minOrder)} ر.س)${statusSuffix}</option>`;
+      }).join('');
 
       const s1 = document.getElementById('quickDistrictSelect');
       const s2 = document.getElementById('modalDistrictSelect');
-      if (s1) s1.innerHTML = optionsHtml;
-      if (s2) s2.innerHTML = optionsHtml;
+      if (s1) {
+        s1.innerHTML = optionsHtml;
+        s1.value = selectedDistrictName;
+      }
+      if (s2) {
+        s2.innerHTML = optionsHtml;
+        s2.value = selectedDistrictName;
+      }
+    }
+
+    function onDistrictChange(selectId) {
+      const sel = document.getElementById(selectId);
+      if (!sel || !sel.value) return;
+      selectedDistrictName = sel.value;
+      const s1 = document.getElementById('quickDistrictSelect');
+      const s2 = document.getElementById('modalDistrictSelect');
+      if (s1) s1.value = selectedDistrictName;
+      if (s2) s2.value = selectedDistrictName;
+      updateZoneBanner();
+      if (document.getElementById('cartModal').classList.contains('open')) {
+        renderCartSummary();
+      }
+    }
+
+    function updateZoneBanner() {
+      const z = getActiveDistrictObj();
+      const el = document.getElementById('quickZoneBanner');
+      if (!el || !z) return;
+      if (z.enabled === false) {
+        el.style.borderColor = '#9c2b2b';
+        el.style.color = '#ffb3b3';
+        el.textContent = `التوصيل إلى ${z.name} متوقف حالياً.`;
+      } else {
+        el.style.borderColor = '#2e854b';
+        el.style.color = '#9ef0b8';
+        el.textContent = `الحي المختار: ${z.name} | سعر التوصيل: ${Number(z.fee)} ر.س | الحد الأدنى للطلب: ${Number(z.minOrder)} ر.س`;
+      }
     }
 
     function showToast(msg) {
@@ -1120,17 +953,8 @@
       return true;
     }
 
-    function getCurrentAddressValue() {
-      const q = document.getElementById('quickNationalAddress');
-      const m = document.getElementById('checkoutNationalAddress');
-      return ((q && q.value) || (m && m.value) || '').trim();
-    }
-
     function syncCustomerFields(field, val) {
-      if (field === 'nationalAddress') {
-        document.getElementById('quickNationalAddress').value = val;
-        document.getElementById('checkoutNationalAddress').value = val;
-      } else if (field === 'phone') {
+      if (field === 'phone') {
         document.getElementById('quickPhone').value = val;
         document.getElementById('checkoutCustomerPhone').value = val;
       } else if (field === 'mapLink') {
@@ -1140,143 +964,6 @@
         document.getElementById('quickHouseDetails').value = val;
         document.getElementById('checkoutHouseDetails').value = val;
       }
-    }
-
-    function onAddressInputChanged() {
-      const val = document.getElementById('quickNationalAddress').value;
-      syncCustomerFields('nationalAddress', val);
-      verifiedDeliveryZone = null;
-      const box1 = document.getElementById('deliveryVerifyResult');
-      const box2 = document.getElementById('modalVerifyResult');
-      const fb1 = document.getElementById('quickFallbackDistrictBox');
-      const fb2 = document.getElementById('modalFallbackDistrictBox');
-      if (box1) { box1.className = 'verify-result-box'; box1.textContent = ''; }
-      if (box2) { box2.className = 'verify-result-box'; box2.textContent = ''; }
-      if (fb1) fb1.style.display = 'none';
-      if (fb2) fb2.style.display = 'none';
-      if (document.getElementById('cartModal').classList.contains('open')) {
-        renderCartSummary();
-      }
-    }
-
-    function extractShortCode(raw) {
-      const compact = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-      const match = compact.match(/[A-Z]{4}\d{4}/);
-      return match ? match[0] : '';
-    }
-
-    function normalizeArabic(text) {
-      return String(text || '')
-        .replace(/[أإآ]/g, 'ا')
-        .replace(/ة/g, 'ه')
-        .replace(/ى/g, 'ي')
-        .trim();
-    }
-
-    function resolveZoneFromShortAddress(rawAddr) {
-      const addr = (rawAddr || '').trim();
-      if (!addr) return null;
-
-      const shortCode = extractShortCode(addr);
-      const shortMap = getShortCodeMap();
-      const allDistricts = storeData.districts;
-
-      if (shortCode && shortMap[shortCode]) {
-        const mappedName = shortMap[shortCode];
-        return allDistricts.find(d => d.name === mappedName) || null;
-      }
-
-      const normAddr = normalizeArabic(addr);
-      const sortedByLen = [...allDistricts].sort((a, b) => b.name.length - a.name.length);
-      for (const d of sortedByLen) {
-        const normName = normalizeArabic(d.name);
-        const withoutAl = normName.replace(/^ال/, '').trim();
-        if (normAddr.includes(normName) || (withoutAl.length >= 3 && normAddr.includes(withoutAl))) {
-          if (shortCode) saveShortCodeMapping(shortCode, d.name);
-          return d;
-        }
-      }
-
-      return null;
-    }
-
-    async function verifyDeliveryPrice() {
-      await syncFromFirebase();
-      const addr = getCurrentAddressValue();
-      const box1 = document.getElementById('deliveryVerifyResult');
-      const box2 = document.getElementById('modalVerifyResult');
-      const fb1 = document.getElementById('quickFallbackDistrictBox');
-      const fb2 = document.getElementById('modalFallbackDistrictBox');
-
-      if (!addr) {
-        verifiedDeliveryZone = null;
-        const msg = 'يرجى إدخال العنوان الوطني المختصر (4 حروف + 4 أرقام مثل JBNB7123).';
-        if (box1) { box1.className = 'verify-result-box err'; box1.textContent = msg; }
-        if (box2) { box2.className = 'verify-result-box err'; box2.textContent = msg; }
-        showToast(msg);
-        return;
-      }
-
-      const shortCode = extractShortCode(addr);
-      const matched = resolveZoneFromShortAddress(addr);
-
-      if (!matched) {
-        verifiedDeliveryZone = null;
-        if (!shortCode) {
-          const msg = 'صيغة العنوان المختصر غير صحيحة؛ يجب أن يتكون من 4 حروف إنجليزية و4 أرقام (مثال: JBNB7123).';
-          if (box1) { box1.className = 'verify-result-box err'; box1.textContent = msg; }
-          if (box2) { box2.className = 'verify-result-box err'; box2.textContent = msg; }
-          if (fb1) fb1.style.display = 'none';
-          if (fb2) fb2.style.display = 'none';
-        } else {
-          const msg = `العنوان المختصر (${shortCode}) غير مسجل في القاموس بعد — اختر الحي في جدة أدناه وسيتم حفظه في قاعدة البيانات.`;
-          if (box1) { box1.className = 'verify-result-box err'; box1.textContent = msg; }
-          if (box2) { box2.className = 'verify-result-box err'; box2.textContent = msg; }
-          if (fb1) fb1.style.display = 'block';
-          if (fb2) fb2.style.display = 'block';
-        }
-        if (document.getElementById('cartModal').classList.contains('open')) {
-          renderCartSummary();
-        }
-        return;
-      }
-
-      if (fb1) fb1.style.display = 'none';
-      if (fb2) fb2.style.display = 'none';
-
-      if (matched.enabled === false) {
-        verifiedDeliveryZone = null;
-        const msg = `عذراً، التوصيل إلى حي ${matched.name} متوقف حالياً من الفرع.`;
-        if (box1) { box1.className = 'verify-result-box err'; box1.textContent = msg; }
-        if (box2) { box2.className = 'verify-result-box err'; box2.textContent = msg; }
-        if (document.getElementById('cartModal').classList.contains('open')) {
-          renderCartSummary();
-        }
-        return;
-      }
-
-      verifiedDeliveryZone = matched;
-      const msg = `تم التحقق بنجاح — الحي: ${matched.name} | سعر التوصيل: ${Number(matched.fee)} ر.س | الحد الأدنى للطلب: ${Number(matched.minOrder)} ر.س`;
-      if (box1) { box1.className = 'verify-result-box ok'; box1.textContent = msg; }
-      if (box2) { box2.className = 'verify-result-box ok'; box2.textContent = msg; }
-      showToast(`الحي: ${matched.name} — سعر التوصيل: ${Number(matched.fee)} ر.س`);
-
-      if (document.getElementById('cartModal').classList.contains('open')) {
-        renderCartSummary();
-      }
-    }
-
-    async function bindShortCodeToSelectedDistrict(selectId) {
-      const sel = document.getElementById(selectId);
-      if (!sel || !sel.value) return;
-      const districtName = sel.value;
-      const shortCode = extractShortCode(getCurrentAddressValue());
-      if (shortCode) {
-        await saveShortCodeMapping(shortCode, districtName);
-      }
-      document.getElementById('quickDistrictSelect').value = districtName;
-      document.getElementById('modalDistrictSelect').value = districtName;
-      await verifyDeliveryPrice();
     }
 
     function renderHeaderAndMode() {
@@ -1606,7 +1293,8 @@
       document.getElementById('pickupNotice').style.display = isDelivery ? 'none' : 'block';
 
       if (isDelivery) {
-        document.getElementById('checkoutNationalAddress').value = document.getElementById('quickNationalAddress').value || '';
+        const mSel = document.getElementById('modalDistrictSelect');
+        if (mSel) mSel.value = selectedDistrictName;
         document.getElementById('checkoutMapLink').value = document.getElementById('quickMapLink').value || '';
         document.getElementById('checkoutHouseDetails').value = document.getElementById('quickHouseDetails').value || '';
       } else {
@@ -1621,22 +1309,18 @@
     function renderCartSummary() {
       const subTotal = cart.reduce((s, c) => s + c.qty * c.unitPrice, 0);
       const isDelivery = orderMode === 'DELIVERY';
+      const zone = getActiveDistrictObj();
 
-      if (isDelivery && !verifiedDeliveryZone) {
-        const autoZone = resolveZoneFromShortAddress(getCurrentAddressValue());
-        if (autoZone && autoZone.enabled !== false) verifiedDeliveryZone = autoZone;
-      }
-
-      const deliveryFee = isDelivery && verifiedDeliveryZone ? (Number(verifiedDeliveryZone.fee) || 0) : 0;
-      const minOrder = isDelivery && verifiedDeliveryZone ? (Number(verifiedDeliveryZone.minOrder) || 0) : 0;
+      const deliveryFee = isDelivery && zone ? (Number(zone.fee) || 0) : 0;
+      const minOrder = isDelivery && zone ? (Number(zone.minOrder) || 0) : 0;
       const grandTotal = subTotal + deliveryFee;
 
       document.getElementById('cartSummaryBox').innerHTML = `
         <div class="summary-line"><span>مجموع الأصناف:</span><strong>${subTotal} ر.س</strong></div>
         ${isDelivery ? `
           <div class="summary-line">
-            <span>سعر التوصيل${verifiedDeliveryZone ? ` (${escapeHtml(verifiedDeliveryZone.name)})` : ''}:</span>
-            <strong>${verifiedDeliveryZone ? `${deliveryFee} ر.س` : 'اضغط تحقق من سعر التوصيل'}</strong>
+            <span>سعر التوصيل (${escapeHtml(zone ? zone.name : '')}):</span>
+            <strong>${deliveryFee} ر.س</strong>
           </div>
         ` : ''}
         <div class="summary-line" style="border-top:1px dashed #593535; padding-top:6px; font-size:15px; color:#f6c36b;">
@@ -1651,9 +1335,13 @@
         warnEl.style.display = 'block';
         warnEl.textContent = 'عذراً، استقبال الطلبات مغلق حالياً.';
         submitBtn.disabled = true;
-      } else if (isDelivery && verifiedDeliveryZone && subTotal < minOrder) {
+      } else if (isDelivery && zone && zone.enabled === false) {
         warnEl.style.display = 'block';
-        warnEl.textContent = `الحد الأدنى للطلب في حي ${verifiedDeliveryZone.name} هو ${minOrder} ر.س (المتبقي: ${minOrder - subTotal} ر.س).`;
+        warnEl.textContent = `التوصيل إلى ${zone.name} متوقف حالياً.`;
+        submitBtn.disabled = true;
+      } else if (isDelivery && zone && subTotal < minOrder) {
+        warnEl.style.display = 'block';
+        warnEl.textContent = `الحد الأدنى للطلب في ${zone.name} هو ${minOrder} ر.س (المتبقي: ${minOrder - subTotal} ر.س).`;
         submitBtn.disabled = true;
       } else {
         warnEl.style.display = 'none';
@@ -1674,31 +1362,25 @@
       }
 
       let districtName = 'استلام من الفرع';
-      let nationalAddress = '';
       let mapLink = '';
       let houseDetails = '';
       let deliveryFee = 0;
 
       if (isDelivery) {
-        nationalAddress = (document.getElementById('checkoutNationalAddress').value || document.getElementById('quickNationalAddress').value || '').trim().toUpperCase();
-        if (!nationalAddress) {
-          showToast('العنوان الوطني المختصر إلزامي لإتمام طلب التوصيل');
+        const zone = getActiveDistrictObj();
+        if (!zone || zone.enabled === false) {
+          showToast('يرجى اختيار حي متاح للتوصيل');
           return;
         }
 
-        if (!verifiedDeliveryZone) {
-          const z = resolveZoneFromShortAddress(nationalAddress);
-          if (z && z.enabled !== false) verifiedDeliveryZone = z;
-        }
-        if (!verifiedDeliveryZone) {
-          await verifyDeliveryPrice();
-          showToast('يرجى تحديد الحي للعنوان المختصر ثم إكمال الطلب');
-          return;
-        }
-
-        districtName = verifiedDeliveryZone.name;
-        deliveryFee = Number(verifiedDeliveryZone.fee) || 0;
         mapLink = (document.getElementById('checkoutMapLink').value || document.getElementById('quickMapLink').value || '').trim();
+        if (!mapLink) {
+          showToast('موقع البيت على Google Maps إلزامي لطلبات التوصيل');
+          return;
+        }
+
+        districtName = zone.name;
+        deliveryFee = Number(zone.fee) || 0;
         houseDetails = (document.getElementById('checkoutHouseDetails').value || document.getElementById('quickHouseDetails').value || '').trim();
       }
 
@@ -1716,9 +1398,8 @@
       }).join('\n');
 
       const extraDeliveryInfo = isDelivery
-        ? ` - حي ${districtName} | العنوان المختصر: ${nationalAddress}` +
-          (houseDetails ? ` | التفاصيل: ${houseDetails}` : '') +
-          (mapLink ? ` | رابط الموقع: ${mapLink}` : '')
+        ? ` - ${districtName} | موقع قوقل ماب: ${mapLink}` +
+          (houseDetails ? ` | التفاصيل: ${houseDetails}` : '')
         : ` - استلام من ${storeData.branch.name}`;
 
       const customerHeader = `${custName} (${custPhone})${extraDeliveryInfo} | الدفع: ${payment}`;
@@ -1728,7 +1409,6 @@
         type: isDelivery ? 'DELIVERY' : 'PICKUP',
         customer: customerHeader,
         district: districtName,
-        nationalAddress,
         mapLink,
         houseDetails,
         phone: custPhone,
