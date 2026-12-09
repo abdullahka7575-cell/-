@@ -96,6 +96,15 @@
       color: #ffb3b3;
     }
 
+    .fallback-district-box {
+      margin-top: 10px;
+      padding: 12px;
+      border-radius: 9px;
+      background: #1c1010;
+      border: 1px dashed #c88a2b;
+      display: none;
+    }
+
     .branch-bar {
       background: #231414;
       border: 1px solid #472828;
@@ -356,9 +365,9 @@
       <h3 style="margin-bottom:10px;">بيانات التوصيل والتحقق من سعر التوصيل</h3>
       <div class="delivery-grid">
         <div>
-          <label class="field-label">العنوان الوطني <span class="req">* (إلزامي)</span></label>
+          <label class="field-label">العنوان الوطني المختصر (سُبل) <span class="req">* (إلزامي)</span></label>
           <div style="display:flex; gap:8px;">
-            <input id="quickNationalAddress" type="text" style="margin-bottom:0;" placeholder="اكتب العنوان الوطني أو اسم الحي في جدة" oninput="onAddressInputChanged()" />
+            <input id="quickNationalAddress" type="text" style="margin-bottom:0; text-transform:uppercase;" placeholder="مثال: JBNB7123 أو JDBA6339" oninput="onAddressInputChanged()" />
             <button type="button" class="btn-verify" onclick="verifyDeliveryPrice()">تحقق من سعر التوصيل</button>
           </div>
         </div>
@@ -380,6 +389,14 @@
       </div>
 
       <div id="deliveryVerifyResult" class="verify-result-box"></div>
+
+      <div id="quickFallbackDistrictBox" class="fallback-district-box">
+        <label class="field-label" style="color:#f6c36b;">العنوان المختصر جديد — حدد الحي في جدة لربطه وحفظه تلقائياً:</label>
+        <div style="display:flex; gap:8px;">
+          <select id="quickDistrictSelect" style="margin-bottom:0;"></select>
+          <button type="button" class="btn-primary" onclick="bindShortCodeToSelectedDistrict('quickDistrictSelect')">تأكيد الحي وحساب التوصيل</button>
+        </div>
+      </div>
     </section>
 
     <div class="branch-bar" id="branchBar"></div>
@@ -432,13 +449,21 @@
         <hr style="border:0; border-top:1px solid #3c2222; margin:14px 0;" />
 
         <div id="deliveryFields">
-          <label class="field-label">العنوان الوطني <span class="req">* (إلزامي)</span></label>
+          <label class="field-label">العنوان الوطني المختصر (سُبل) <span class="req">* (إلزامي)</span></label>
           <div style="display:flex; gap:8px;">
-            <input id="checkoutNationalAddress" type="text" placeholder="أدخل العنوان الوطني أو اسم الحي في جدة" oninput="syncCustomerFields('nationalAddress', this.value)" />
+            <input id="checkoutNationalAddress" type="text" style="text-transform:uppercase;" placeholder="مثال: JBNB7123" oninput="syncCustomerFields('nationalAddress', this.value)" />
             <button type="button" class="btn-verify" onclick="verifyDeliveryPrice()">تحقق من سعر التوصيل</button>
           </div>
 
           <div id="modalVerifyResult" class="verify-result-box"></div>
+
+          <div id="modalFallbackDistrictBox" class="fallback-district-box">
+            <label class="field-label" style="color:#f6c36b;">حدد الحي في جدة لربطه بهذا العنوان المختصر وحفظه:</label>
+            <div style="display:flex; gap:8px;">
+              <select id="modalDistrictSelect" style="margin-bottom:0;"></select>
+              <button type="button" class="btn-primary" onclick="bindShortCodeToSelectedDistrict('modalDistrictSelect')">تأكيد الحي</button>
+            </div>
+          </div>
 
           <label class="field-label">رابط موقع المنزل (Google Maps)</label>
           <input id="checkoutMapLink" type="url" placeholder="https://maps.google.com/?q=..." oninput="syncCustomerFields('mapLink', this.value)" />
@@ -489,15 +514,22 @@
   <div id="toastMsg" class="toast"></div>
 
   <script>
+    const FIREBASE_DB_URL = 'https://alrewaq-alennaby-default-rtdb.asia-southeast1.firebasedatabase.app';
     const SHARED_STATE_KEY = 'ALREWAQ_STORE_V2_FULL_STATE_V5';
     const CUSTOMER_CART_KEY = 'ALREWAQ_CUSTOMER_CART_V1';
     const LAST_ORDER_KEY = 'ALREWAQ_LAST_CUSTOMER_ORDER_ID';
+    const SAVED_SHORT_CODES_KEY = 'ALREWAQ_SAVED_SHORT_CODES_V1';
 
-    // القائمة الكاملة لأحياء مدينة جدة ونطاقاتها
+    const BASE_SHORT_CODE_TO_DISTRICT = {
+      'JDBA6339': 'البوادي',
+      'JDJA7801': 'المنار',
+      'JBNB7123': 'النسيم'
+    };
+
     const ALL_JEDDAH_DISTRICTS_LIST = [
-      // نطاق الصفا والأحياء المجاورة
       { name: 'الصفا', fee: 10, minOrder: 10 },
       { name: 'المروة', fee: 15, minOrder: 15 },
+      { name: 'النسيم', fee: 15, minOrder: 20 },
       { name: 'البوادي', fee: 15, minOrder: 20 },
       { name: 'الفيصلية', fee: 15, minOrder: 20 },
       { name: 'الربوة', fee: 15, minOrder: 20 },
@@ -515,10 +547,7 @@
       { name: 'العزيزية', fee: 15, minOrder: 20 },
       { name: 'مشرفة', fee: 15, minOrder: 20 },
       { name: 'بني مالك', fee: 15, minOrder: 20 },
-      { name: 'النسيم', fee: 15, minOrder: 20 },
       { name: 'الورود', fee: 15, minOrder: 20 },
-
-      // وسط جدة والأحياء التاريخية
       { name: 'الأندلس', fee: 18, minOrder: 25 },
       { name: 'الحمراء', fee: 18, minOrder: 25 },
       { name: 'الشرفية', fee: 18, minOrder: 25 },
@@ -540,8 +569,6 @@
       { name: 'الشام', fee: 20, minOrder: 25 },
       { name: 'اليمن', fee: 20, minOrder: 25 },
       { name: 'البحر', fee: 20, minOrder: 25 },
-
-      // شرق جدة والحمدانية وأبرق الرغامة
       { name: 'المنتزه', fee: 18, minOrder: 25 },
       { name: 'أم حبلين الشرقية', fee: 18, minOrder: 25 },
       { name: 'أم حبلين الغربية', fee: 18, minOrder: 25 },
@@ -585,8 +612,6 @@
       { name: 'الحفنة', fee: 20, minOrder: 25 },
       { name: 'القوس', fee: 20, minOrder: 25 },
       { name: 'مريخ', fee: 20, minOrder: 25 },
-
-      // شمال جدة وأبحر وذهبان وثول
       { name: 'الشاطئ', fee: 18, minOrder: 25 },
       { name: 'النعيم', fee: 15, minOrder: 20 },
       { name: 'النهضة', fee: 15, minOrder: 20 },
@@ -634,8 +659,6 @@
       { name: 'قباء', fee: 25, minOrder: 35 },
       { name: 'ذهبان', fee: 30, minOrder: 45 },
       { name: 'ثول', fee: 35, minOrder: 50 },
-
-      // جنوب جدة
       { name: 'النزلة اليمانية', fee: 20, minOrder: 25 },
       { name: 'النزلة الشرقية', fee: 20, minOrder: 25 },
       { name: 'غليل', fee: 20, minOrder: 25 },
@@ -946,46 +969,6 @@
       orders: []
     };
 
-    // قاموس رموز العنوان الوطني في جدة
-    const KNOWN_POSTAL_CODE_ZONES = {
-      'JDBA6339': 'البوادي',
-      'JDJA7801': 'المنار'
-    };
-
-    const ENGLISH_ALIASES = {
-      'safa': 'الصفا',
-      'al safa': 'الصفا',
-      'marwa': 'المروة',
-      'marwah': 'المروة',
-      'al marwah': 'المروة',
-      'bawadi': 'البوادي',
-      'al bawadi': 'البوادي',
-      'manar': 'المنار',
-      'al manar': 'المنار',
-      'faisaliyah': 'الفيصلية',
-      'rabwah': 'الربوة',
-      'nuzhah': 'النزهة',
-      'rehab': 'الرحاب',
-      'ajwad': 'الأجواد',
-      'samer': 'السامر',
-      'rayyan': 'الريان',
-      'kawthar': 'الكوثر',
-      'salamah': 'السلامة',
-      'rawdah': 'الروضة',
-      'zahra': 'الزهرة',
-      'khalidiyah': 'الخالدية',
-      'aziziyah': 'العزيزية',
-      'mushrifah': 'مشرفة',
-      'hamdaniyah': 'الحمدانية',
-      'obhur': 'أبحر الجنوبية',
-      'shati': 'الشاطئ',
-      'naeem': 'النعيم',
-      'nahdah': 'النهضة',
-      'mohammadiyyah': 'المحمدية',
-      'basateen': 'البساتين',
-      'murjan': 'المرجان'
-    };
-
     let storeData = FALLBACK_STORE;
     let cart = JSON.parse(localStorage.getItem(CUSTOMER_CART_KEY) || '[]');
     let orderMode = 'DELIVERY';
@@ -995,38 +978,118 @@
     let modalSelections = {};
     let verifiedDeliveryZone = null;
 
-    function readAdminStore() {
+    function getShortCodeMap() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SAVED_SHORT_CODES_KEY) || '{}');
+        return { ...BASE_SHORT_CODE_TO_DISTRICT, ...saved };
+      } catch (e) {
+        return { ...BASE_SHORT_CODE_TO_DISTRICT };
+      }
+    }
+
+    async function saveShortCodeMapping(shortCode, districtName) {
+      if (!shortCode || !districtName) return;
+      try {
+        const saved = JSON.parse(localStorage.getItem(SAVED_SHORT_CODES_KEY) || '{}');
+        saved[shortCode] = districtName;
+        localStorage.setItem(SAVED_SHORT_CODES_KEY, JSON.stringify(saved));
+      } catch (e) {}
+
+      try {
+        await fetch(`${FIREBASE_DB_URL}/shortCodes/${encodeURIComponent(shortCode)}.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(districtName)
+        });
+      } catch (e) {}
+    }
+
+    function applyStoreSnapshot(parsed) {
+      if (!parsed || typeof parsed !== 'object') return;
+      const mergedDistricts = (Array.isArray(parsed.districts) && parsed.districts.length)
+        ? [...parsed.districts]
+        : [...FALLBACK_DISTRICTS];
+
+      FALLBACK_DISTRICTS.forEach(fd => {
+        if (!mergedDistricts.some(d => d.name === fd.name)) {
+          mergedDistricts.push(fd);
+        }
+      });
+
+      const firebaseOrders = parsed.orders
+        ? (Array.isArray(parsed.orders) ? parsed.orders : Object.values(parsed.orders))
+        : [];
+
+      storeData = {
+        ...FALLBACK_STORE,
+        ...parsed,
+        storeOpen: parsed.storeOpen !== undefined ? Boolean(parsed.storeOpen) : FALLBACK_STORE.storeOpen,
+        deliveryOpen: parsed.deliveryOpen !== undefined ? Boolean(parsed.deliveryOpen) : FALLBACK_STORE.deliveryOpen,
+        pickupOpen: parsed.pickupOpen !== undefined ? Boolean(parsed.pickupOpen) : FALLBACK_STORE.pickupOpen,
+        nextOrderSeq: Number(parsed.nextOrderSeq) || FALLBACK_STORE.nextOrderSeq,
+        branch: { ...FALLBACK_STORE.branch, ...(parsed.branch || {}) },
+        settings: { ...FALLBACK_STORE.settings, ...(parsed.settings || {}) },
+        categories: (Array.isArray(parsed.categories) && parsed.categories.length) ? parsed.categories : FALLBACK_STORE.categories,
+        items: (Array.isArray(parsed.items) && parsed.items.length) ? parsed.items : FALLBACK_STORE.items,
+        districts: mergedDistricts,
+        orders: firebaseOrders.length ? firebaseOrders : (Array.isArray(storeData.orders) ? storeData.orders : [])
+      };
+
+      if (parsed.shortCodes && typeof parsed.shortCodes === 'object') {
+        try {
+          const localSaved = JSON.parse(localStorage.getItem(SAVED_SHORT_CODES_KEY) || '{}');
+          localStorage.setItem(SAVED_SHORT_CODES_KEY, JSON.stringify({ ...localSaved, ...parsed.shortCodes }));
+        } catch (e) {}
+      }
+
+      localStorage.setItem(SHARED_STATE_KEY, JSON.stringify(storeData));
+      populateDistrictSelects();
+      renderHeaderAndMode();
+      renderCategoriesAndMenu();
+      if (document.getElementById('cartModal').classList.contains('open')) {
+        renderCartSummary();
+      }
+      if (document.getElementById('trackerModal').classList.contains('open')) {
+        openTrackerModal();
+      }
+    }
+
+    function readLocalStore() {
       try {
         const raw = localStorage.getItem(SHARED_STATE_KEY);
         if (raw) {
-          const parsed = JSON.parse(raw);
-          const mergedDistricts = (parsed.districts && parsed.districts.length)
-            ? [...parsed.districts]
-            : [...FALLBACK_DISTRICTS];
-
-          // دمج أي حي من قائمة جدة الكاملة غير موجود في التخزين
-          FALLBACK_DISTRICTS.forEach(fd => {
-            if (!mergedDistricts.some(d => d.name === fd.name)) {
-              mergedDistricts.push(fd);
-            }
-          });
-
-          storeData = {
-            ...FALLBACK_STORE,
-            ...parsed,
-            branch: { ...FALLBACK_STORE.branch, ...(parsed.branch || {}) },
-            settings: { ...FALLBACK_STORE.settings, ...(parsed.settings || {}) },
-            categories: (parsed.categories && parsed.categories.length) ? parsed.categories : FALLBACK_STORE.categories,
-            items: (parsed.items && parsed.items.length) ? parsed.items : FALLBACK_STORE.items,
-            districts: mergedDistricts,
-            orders: Array.isArray(parsed.orders) ? parsed.orders : []
-          };
+          applyStoreSnapshot(JSON.parse(raw));
           return;
         }
+      } catch (e) {}
+      populateDistrictSelects();
+      renderHeaderAndMode();
+      renderCategoriesAndMenu();
+    }
+
+    async function syncFromFirebase() {
+      try {
+        const res = await fetch(`${FIREBASE_DB_URL}/.json`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const remoteData = await res.json();
+        if (remoteData && typeof remoteData === 'object') {
+          applyStoreSnapshot(remoteData);
+        }
       } catch (e) {
-        console.error(e);
+        console.warn('Firebase sync fallback to local:', e);
       }
-      storeData = FALLBACK_STORE;
+    }
+
+    function populateDistrictSelects() {
+      const enabledDistricts = storeData.districts.filter(d => d.enabled !== false);
+      const optionsHtml = enabledDistricts.map(d =>
+        `<option value="${escapeHtml(d.name)}">${escapeHtml(d.name)} (التوصيل: ${Number(d.fee)} ر.س | الحد الأدنى: ${Number(d.minOrder)} ر.س)</option>`
+      ).join('');
+
+      const s1 = document.getElementById('quickDistrictSelect');
+      const s2 = document.getElementById('modalDistrictSelect');
+      if (s1) s1.innerHTML = optionsHtml;
+      if (s2) s2.innerHTML = optionsHtml;
     }
 
     function showToast(msg) {
@@ -1085,11 +1148,21 @@
       verifiedDeliveryZone = null;
       const box1 = document.getElementById('deliveryVerifyResult');
       const box2 = document.getElementById('modalVerifyResult');
+      const fb1 = document.getElementById('quickFallbackDistrictBox');
+      const fb2 = document.getElementById('modalFallbackDistrictBox');
       if (box1) { box1.className = 'verify-result-box'; box1.textContent = ''; }
       if (box2) { box2.className = 'verify-result-box'; box2.textContent = ''; }
+      if (fb1) fb1.style.display = 'none';
+      if (fb2) fb2.style.display = 'none';
       if (document.getElementById('cartModal').classList.contains('open')) {
         renderCartSummary();
       }
+    }
+
+    function extractShortCode(raw) {
+      const compact = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const match = compact.match(/[A-Z]{4}\d{4}/);
+      return match ? match[0] : '';
     }
 
     function normalizeArabic(text) {
@@ -1100,38 +1173,26 @@
         .trim();
     }
 
-    function resolveZoneFromNationalAddress(rawAddr) {
+    function resolveZoneFromShortAddress(rawAddr) {
       const addr = (rawAddr || '').trim();
       if (!addr) return null;
 
-      const upperCompact = addr.toUpperCase().replace(/\s+/g, '');
-      const lower = addr.toLowerCase();
-      const normAddr = normalizeArabic(addr);
+      const shortCode = extractShortCode(addr);
+      const shortMap = getShortCodeMap();
       const allDistricts = storeData.districts;
 
-      // 1. مطابقة الرمز الوطني المعروف
-      for (const [postalCode, mappedDistrictName] of Object.entries(KNOWN_POSTAL_CODE_ZONES)) {
-        if (upperCompact.includes(postalCode)) {
-          return allDistricts.find(d => d.name === mappedDistrictName) || null;
-        }
+      if (shortCode && shortMap[shortCode]) {
+        const mappedName = shortMap[shortCode];
+        return allDistricts.find(d => d.name === mappedName) || null;
       }
 
-      // 2. مطابقة الأسماء الإنجليزية الشائعة للأحياء
-      for (const [engKey, arName] of Object.entries(ENGLISH_ALIASES)) {
-        if (lower.includes(engKey)) {
-          return allDistricts.find(d => d.name === arName) || null;
-        }
-      }
-
-      // 3. مطابقة الأسماء العربية الكاملة أولاً (الأطول أولاً لتفادي التداخل مثل أبحر الشمالية vs أبحر الجنوبية)
+      const normAddr = normalizeArabic(addr);
       const sortedByLen = [...allDistricts].sort((a, b) => b.name.length - a.name.length);
       for (const d of sortedByLen) {
         const normName = normalizeArabic(d.name);
         const withoutAl = normName.replace(/^ال/, '').trim();
         if (normAddr.includes(normName) || (withoutAl.length >= 3 && normAddr.includes(withoutAl))) {
-          return d;
-        }
-        if (d.code && lower.includes(d.code.toLowerCase())) {
+          if (shortCode) saveShortCodeMapping(shortCode, d.name);
           return d;
         }
       }
@@ -1139,36 +1200,53 @@
       return null;
     }
 
-    function verifyDeliveryPrice() {
-      readAdminStore();
+    async function verifyDeliveryPrice() {
+      await syncFromFirebase();
       const addr = getCurrentAddressValue();
       const box1 = document.getElementById('deliveryVerifyResult');
       const box2 = document.getElementById('modalVerifyResult');
+      const fb1 = document.getElementById('quickFallbackDistrictBox');
+      const fb2 = document.getElementById('modalFallbackDistrictBox');
 
       if (!addr) {
         verifiedDeliveryZone = null;
-        const msg = 'يرجى كتابة العنوان الوطني أولاً للتحقق من سعر التوصيل.';
+        const msg = 'يرجى إدخال العنوان الوطني المختصر (4 حروف + 4 أرقام مثل JBNB7123).';
         if (box1) { box1.className = 'verify-result-box err'; box1.textContent = msg; }
         if (box2) { box2.className = 'verify-result-box err'; box2.textContent = msg; }
         showToast(msg);
         return;
       }
 
-      const matched = resolveZoneFromNationalAddress(addr);
+      const shortCode = extractShortCode(addr);
+      const matched = resolveZoneFromShortAddress(addr);
+
       if (!matched) {
         verifiedDeliveryZone = null;
-        const msg = 'لم يتم التعرف على الحي من هذا العنوان الوطني تلقائياً؛ يرجى كتابة اسم الحي في جدة بوضوح ثم الضغط على تحقق من سعر التوصيل.';
-        if (box1) { box1.className = 'verify-result-box err'; box1.textContent = msg; }
-        if (box2) { box2.className = 'verify-result-box err'; box2.textContent = msg; }
+        if (!shortCode) {
+          const msg = 'صيغة العنوان المختصر غير صحيحة؛ يجب أن يتكون من 4 حروف إنجليزية و4 أرقام (مثال: JBNB7123).';
+          if (box1) { box1.className = 'verify-result-box err'; box1.textContent = msg; }
+          if (box2) { box2.className = 'verify-result-box err'; box2.textContent = msg; }
+          if (fb1) fb1.style.display = 'none';
+          if (fb2) fb2.style.display = 'none';
+        } else {
+          const msg = `العنوان المختصر (${shortCode}) غير مسجل في القاموس بعد — اختر الحي في جدة أدناه وسيتم حفظه في قاعدة البيانات.`;
+          if (box1) { box1.className = 'verify-result-box err'; box1.textContent = msg; }
+          if (box2) { box2.className = 'verify-result-box err'; box2.textContent = msg; }
+          if (fb1) fb1.style.display = 'block';
+          if (fb2) fb2.style.display = 'block';
+        }
         if (document.getElementById('cartModal').classList.contains('open')) {
           renderCartSummary();
         }
         return;
       }
 
+      if (fb1) fb1.style.display = 'none';
+      if (fb2) fb2.style.display = 'none';
+
       if (matched.enabled === false) {
         verifiedDeliveryZone = null;
-        const msg = `عذراً، التوصيل إلى حي ${matched.name} غير متاح حالياً من الفرع.`;
+        const msg = `عذراً، التوصيل إلى حي ${matched.name} متوقف حالياً من الفرع.`;
         if (box1) { box1.className = 'verify-result-box err'; box1.textContent = msg; }
         if (box2) { box2.className = 'verify-result-box err'; box2.textContent = msg; }
         if (document.getElementById('cartModal').classList.contains('open')) {
@@ -1186,6 +1264,19 @@
       if (document.getElementById('cartModal').classList.contains('open')) {
         renderCartSummary();
       }
+    }
+
+    async function bindShortCodeToSelectedDistrict(selectId) {
+      const sel = document.getElementById(selectId);
+      if (!sel || !sel.value) return;
+      const districtName = sel.value;
+      const shortCode = extractShortCode(getCurrentAddressValue());
+      if (shortCode) {
+        await saveShortCodeMapping(shortCode, districtName);
+      }
+      document.getElementById('quickDistrictSelect').value = districtName;
+      document.getElementById('modalDistrictSelect').value = districtName;
+      await verifyDeliveryPrice();
     }
 
     function renderHeaderAndMode() {
@@ -1532,7 +1623,7 @@
       const isDelivery = orderMode === 'DELIVERY';
 
       if (isDelivery && !verifiedDeliveryZone) {
-        const autoZone = resolveZoneFromNationalAddress(getCurrentAddressValue());
+        const autoZone = resolveZoneFromShortAddress(getCurrentAddressValue());
         if (autoZone && autoZone.enabled !== false) verifiedDeliveryZone = autoZone;
       }
 
@@ -1570,8 +1661,8 @@
       }
     }
 
-    function submitCustomerOrder() {
-      readAdminStore();
+    async function submitCustomerOrder() {
+      await syncFromFirebase();
       const isDelivery = orderMode === 'DELIVERY';
       const custName = document.getElementById('checkoutCustomerName').value.trim() || 'عميل الرواق';
       const custPhone = (document.getElementById('checkoutCustomerPhone').value || document.getElementById('quickPhone').value || '').trim();
@@ -1589,18 +1680,19 @@
       let deliveryFee = 0;
 
       if (isDelivery) {
-        nationalAddress = (document.getElementById('checkoutNationalAddress').value || document.getElementById('quickNationalAddress').value || '').trim();
+        nationalAddress = (document.getElementById('checkoutNationalAddress').value || document.getElementById('quickNationalAddress').value || '').trim().toUpperCase();
         if (!nationalAddress) {
-          showToast('العنوان الوطني إلزامي لإتمام طلب التوصيل');
+          showToast('العنوان الوطني المختصر إلزامي لإتمام طلب التوصيل');
           return;
         }
 
         if (!verifiedDeliveryZone) {
-          const z = resolveZoneFromNationalAddress(nationalAddress);
+          const z = resolveZoneFromShortAddress(nationalAddress);
           if (z && z.enabled !== false) verifiedDeliveryZone = z;
         }
         if (!verifiedDeliveryZone) {
-          showToast('يرجى الضغط على «تحقق من سعر التوصيل» وتوضيح الحي في جدة');
+          await verifyDeliveryPrice();
+          showToast('يرجى تحديد الحي للعنوان المختصر ثم إكمال الطلب');
           return;
         }
 
@@ -1614,7 +1706,7 @@
       const total = subTotal + deliveryFee;
 
       const seqNum = Number(storeData.nextOrderSeq) || 1001;
-      storeData.nextOrderSeq = seqNum + 1;
+      const nextSeq = seqNum + 1;
       const orderId = String(seqNum);
 
       const itemsLines = cart.map(c => {
@@ -1624,7 +1716,7 @@
       }).join('\n');
 
       const extraDeliveryInfo = isDelivery
-        ? ` - حي ${districtName} | العنوان الوطني: ${nationalAddress}` +
+        ? ` - حي ${districtName} | العنوان المختصر: ${nationalAddress}` +
           (houseDetails ? ` | التفاصيل: ${houseDetails}` : '') +
           (mapLink ? ` | رابط الموقع: ${mapLink}` : '')
         : ` - استلام من ${storeData.branch.name}`;
@@ -1646,6 +1738,22 @@
         createdAt: new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
       };
 
+      try {
+        await fetch(`${FIREBASE_DB_URL}/orders/${encodeURIComponent(orderId)}.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(newOrder)
+        });
+        await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(nextSeq)
+        });
+      } catch (e) {
+        console.warn('Firebase order write fallback:', e);
+      }
+
+      storeData.nextOrderSeq = nextSeq;
       storeData.orders.unshift(newOrder);
       localStorage.setItem(SHARED_STATE_KEY, JSON.stringify(storeData));
       localStorage.setItem(LAST_ORDER_KEY, orderId);
@@ -1658,8 +1766,8 @@
       showToast(`تم إرسال طلبك بنجاح! رقم الطلب #${orderId}`);
     }
 
-    function openTrackerModal() {
-      readAdminStore();
+    async function openTrackerModal() {
+      await syncFromFirebase();
       const orderId = localStorage.getItem(LAST_ORDER_KEY);
       const ord = storeData.orders.find(o => o.id === orderId);
       const box = document.getElementById('trackerContent');
@@ -1698,16 +1806,15 @@
       document.getElementById('trackerModal').classList.add('open');
     }
 
-    readAdminStore();
-    renderHeaderAndMode();
-    renderCategoriesAndMenu();
+    readLocalStore();
     updateCartBadges();
+    syncFromFirebase();
+
+    setInterval(syncFromFirebase, 6000);
 
     window.addEventListener('storage', (e) => {
       if (e.key === SHARED_STATE_KEY) {
-        readAdminStore();
-        renderHeaderAndMode();
-        renderCategoriesAndMenu();
+        readLocalStore();
       }
     });
   </script>
