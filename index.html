@@ -175,6 +175,7 @@
     button:hover:not(:disabled) { opacity: 0.92; }
     .btn-primary { background: #c88a2b; color: #160e0e; padding: 10px 16px; font-size: 13px; white-space: nowrap; }
     .btn-secondary { background: #3b2424; color: #fff; border: 1px solid #6b4141; padding: 8px 12px; font-size: 13px; }
+    .btn-danger { background: #8f2424; color: #fff; padding: 8px 12px; font-size: 12px; }
 
     .floating-cart-bar {
       position: fixed;
@@ -212,7 +213,7 @@
       border: 1px solid #593535;
       border-radius: 14px;
       width: 100%;
-      max-width: 560px;
+      max-width: 580px;
       max-height: 90vh;
       overflow-y: auto;
       padding: 18px;
@@ -305,6 +306,14 @@
       margin-bottom: 6px;
     }
 
+    .history-card {
+      background: #190e0e;
+      border: 1px solid #4a2a2a;
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+
     .toast {
       position: fixed;
       top: 16px;
@@ -330,9 +339,11 @@
         <div style="font-size:13px; color:#d8c2c2;">ورق عنب • ملفوف • منتو • فتة • سمبوسة وكبة • بوكسات المناسبات</div>
         <div class="status-badges" id="headerBadges"></div>
       </div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button id="trackOrderBtn" class="btn-secondary" style="display:none;" onclick="openTrackerModal()">تتبع طلبي الحالي</button>
-        <button class="btn-primary" onclick="openCartModal()">السلة (<span id="topCartCount">0</span>)</button>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <button id="phoneHistoryBtn" class="btn-secondary" type="button" onclick="openPhoneHistoryModal()">
+          سجل طلباتي <span id="loggedPhoneBadge"></span>
+        </button>
+        <button class="btn-primary" type="button" onclick="openCartModal()">السلة (<span id="topCartCount">0</span>)</button>
       </div>
     </header>
 
@@ -380,11 +391,12 @@
     <span id="floatTotal">0 ر.س</span>
   </div>
 
-  <div id="productModal" class="modal-backdrop">
+  <!-- نافذة خيارات الصنف -->
+  <div id="productModal" class="modal-backdrop" onclick="backdropClose(event, 'productModal')">
     <div class="modal-box">
       <div class="modal-header">
         <h3 id="modalProductName" style="margin:0;"></h3>
-        <button class="btn-secondary" onclick="closeModal('productModal')">إغلاق</button>
+        <button type="button" class="btn-secondary" onclick="closeModal('productModal')">✕ إغلاق</button>
       </div>
       <div id="modalProductDesc" style="font-size:13px; color:#d8c2c2; margin-bottom:12px;"></div>
       <div id="modalOptionsContainer"></div>
@@ -398,18 +410,19 @@
           <strong id="modalQtyVal">1</strong>
           <button type="button" onclick="changeModalQty(1)">+</button>
         </div>
-        <button id="confirmAddBtn" class="btn-primary" style="flex:1;" onclick="confirmAddToCart()">
+        <button id="confirmAddBtn" type="button" class="btn-primary" style="flex:1;" onclick="confirmAddToCart()">
           إضافة للسلة — <span id="modalCalculatedPrice">0</span> ر.س
         </button>
       </div>
     </div>
   </div>
 
-  <div id="cartModal" class="modal-backdrop">
+  <!-- نافذة السلة وإتمام الطلب -->
+  <div id="cartModal" class="modal-backdrop" onclick="backdropClose(event, 'cartModal')">
     <div class="modal-box">
       <div class="modal-header">
         <h3 style="margin:0;">سلة الطلبات وإتمام الطلب</h3>
-        <button class="btn-secondary" onclick="closeModal('cartModal')">متابعة التسوق</button>
+        <button type="button" class="btn-secondary" onclick="closeModal('cartModal')">✕ إغلاق</button>
       </div>
 
       <div id="cartItemsList"></div>
@@ -450,20 +463,31 @@
 
         <div id="minOrderWarning" style="display:none; color:#ff9e9e; font-size:13px; font-weight:bold; margin-bottom:10px;"></div>
 
-        <button id="submitOrderBtn" class="btn-primary" style="width:100%; padding:13px; font-size:15px;" onclick="submitCustomerOrder()">
+        <button id="submitOrderBtn" type="button" class="btn-primary" style="width:100%; padding:13px; font-size:15px;" onclick="submitCustomerOrder()">
           تأكيد وإرسال الطلب للمطعم
         </button>
       </div>
     </div>
   </div>
 
-  <div id="trackerModal" class="modal-backdrop">
+  <!-- نافذة تسجيل الدخول برقم الجوال وسجل الطلبات -->
+  <div id="phoneHistoryModal" class="modal-backdrop" onclick="backdropClose(event, 'phoneHistoryModal')">
     <div class="modal-box">
       <div class="modal-header">
-        <h3 style="margin:0;">حالة طلبك المباشرة</h3>
-        <button class="btn-secondary" onclick="closeModal('trackerModal')">إغلاق</button>
+        <h3 style="margin:0;">سجل طلباتك برقم الجوال</h3>
+        <button type="button" class="btn-secondary" onclick="closeModal('phoneHistoryModal')">✕ إغلاق</button>
       </div>
-      <div id="trackerContent"></div>
+
+      <div style="background:#190e0e; border:1px solid #472828; border-radius:10px; padding:12px; margin-bottom:14px;">
+        <label class="field-label">أدخل رقم الجوال لعرض أو تحديث سجل طلباتك</label>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <input id="loginPhoneInput" type="tel" placeholder="05xxxxxxxx" style="flex:1; min-width:180px; margin-bottom:0;" />
+          <button type="button" class="btn-primary" onclick="loginWithPhone()">دخول / عرض السجل</button>
+          <button id="logoutPhoneBtn" type="button" class="btn-danger" style="display:none;" onclick="logoutPhone()">تغيير الرقم</button>
+        </div>
+      </div>
+
+      <div id="phoneHistoryList"></div>
     </div>
   </div>
 
@@ -473,7 +497,7 @@
     const FIREBASE_DB_URL = 'https://alrewaq-alennaby-default-rtdb.asia-southeast1.firebasedatabase.app';
     const SHARED_STATE_KEY = 'ALREWAQ_STORE_V2_FULL_STATE_V5';
     const CUSTOMER_CART_KEY = 'ALREWAQ_CUSTOMER_CART_V1';
-    const LAST_ORDER_KEY = 'ALREWAQ_LAST_CUSTOMER_ORDER_ID';
+    const LOGGED_PHONE_KEY = 'ALREWAQ_CUSTOMER_LOGGED_PHONE';
 
     const ALLOWED_DISTRICTS_LIST = [
       { name: 'الصفا', fee: 10, minOrder: 10 },
@@ -688,7 +712,7 @@
           id: 'item-mantoo-unified',
           categoryId: 'cat-mantoo',
           name: 'منتو 10 قطع',
-          description: '10 قطع منتو طازج (الحبة بريال وتتوفر كميات)',
+          description: '10 قطع منتو طازج',
           price: 10,
           calories: 490,
           available: true,
@@ -721,7 +745,7 @@
           id: 'item-samosa-unified',
           categoryId: 'cat-fried',
           name: 'سمبوسة (6 حبات / 12 حبة)',
-          description: 'لحم، دجاج، جبنة بيضاء، جبنة شيدر، جبنة سائل',
+          description: 'لحم، دجاج، جبنة بيضاء، جبنة شدر، جبنة سائل',
           price: 5,
           calories: 252,
           available: true,
@@ -783,12 +807,17 @@
 
     let storeData = FALLBACK_STORE;
     let cart = JSON.parse(localStorage.getItem(CUSTOMER_CART_KEY) || '[]');
+    let loggedPhone = localStorage.getItem(LOGGED_PHONE_KEY) || '';
     let orderMode = 'DELIVERY';
     let activeCategoryId = 'ALL';
     let currentProduct = null;
     let modalQty = 1;
     let modalSelections = {};
     let selectedDistrictName = 'الصفا';
+
+    function normalizePhone(p) {
+      return String(p || '').replace(/\D/g, '');
+    }
 
     function getAllowedDistricts() {
       const remoteMap = new Map();
@@ -819,7 +848,7 @@
     function applyStoreSnapshot(parsed) {
       if (!parsed || typeof parsed !== 'object') return;
       const firebaseOrders = parsed.orders
-        ? (Array.isArray(parsed.orders) ? parsed.orders : Object.values(parsed.orders))
+        ? (Array.isArray(parsed.orders) ? parsed.orders.filter(Boolean) : Object.values(parsed.orders).filter(Boolean))
         : [];
 
       storeData = {
@@ -833,7 +862,7 @@
         settings: { ...FALLBACK_STORE.settings, ...(parsed.settings || {}) },
         categories: (Array.isArray(parsed.categories) && parsed.categories.length) ? parsed.categories : FALLBACK_STORE.categories,
         items: (Array.isArray(parsed.items) && parsed.items.length) ? parsed.items : FALLBACK_STORE.items,
-        orders: firebaseOrders.length ? firebaseOrders : (Array.isArray(storeData.orders) ? storeData.orders : [])
+        orders: firebaseOrders
       };
 
       localStorage.setItem(SHARED_STATE_KEY, JSON.stringify(storeData));
@@ -844,8 +873,8 @@
       if (document.getElementById('cartModal').classList.contains('open')) {
         renderCartSummary();
       }
-      if (document.getElementById('trackerModal').classList.contains('open')) {
-        openTrackerModal();
+      if (document.getElementById('phoneHistoryModal').classList.contains('open')) {
+        renderPhoneHistoryContent();
       }
     }
 
@@ -871,9 +900,7 @@
         if (remoteData && typeof remoteData === 'object') {
           applyStoreSnapshot(remoteData);
         }
-      } catch (e) {
-        console.warn('Firebase sync fallback to local:', e);
-      }
+      } catch (e) {}
     }
 
     function populateDistrictSelects() {
@@ -1012,8 +1039,13 @@
         </div>
       `;
 
-      const lastId = localStorage.getItem(LAST_ORDER_KEY);
-      document.getElementById('trackOrderBtn').style.display = lastId ? 'inline-block' : 'none';
+      const badgeEl = document.getElementById('loggedPhoneBadge');
+      if (badgeEl) {
+        badgeEl.textContent = loggedPhone ? `(${loggedPhone})` : '';
+      }
+      if (loggedPhone) {
+        syncCustomerFields('phone', loggedPhone);
+      }
     }
 
     function setOrderMode(mode) {
@@ -1247,7 +1279,14 @@
     }
 
     function closeModal(id) {
-      document.getElementById(id).classList.remove('open');
+      const el = document.getElementById(id);
+      if (el) el.classList.remove('open');
+    }
+
+    function backdropClose(e, id) {
+      if (e.target && e.target.id === id) {
+        closeModal(id);
+      }
     }
 
     function changeCartQty(idx, delta) {
@@ -1302,7 +1341,7 @@
         document.getElementById('pickupMapLink').href = storeData.branch.mapUrl || 'https://maps.google.com/?q=21.5833,39.2083';
       }
 
-      document.getElementById('checkoutCustomerPhone').value = document.getElementById('quickPhone').value || '';
+      document.getElementById('checkoutCustomerPhone').value = document.getElementById('quickPhone').value || loggedPhone || '';
       renderCartSummary();
     }
 
@@ -1356,7 +1395,7 @@
       const custPhone = (document.getElementById('checkoutCustomerPhone').value || document.getElementById('quickPhone').value || '').trim();
       const payment = document.getElementById('checkoutPayment').value;
 
-      if (!custPhone || custPhone.length < 9) {
+      if (normalizePhone(custPhone).length < 9) {
         showToast('يرجى إدخال رقم الجوال (إلزامي)');
         return;
       }
@@ -1429,68 +1468,241 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(nextSeq)
         });
-      } catch (e) {
-        console.warn('Firebase order write fallback:', e);
-      }
+      } catch (e) {}
 
+      loggedPhone = custPhone;
+      localStorage.setItem(LOGGED_PHONE_KEY, loggedPhone);
       storeData.nextOrderSeq = nextSeq;
       storeData.orders.unshift(newOrder);
       localStorage.setItem(SHARED_STATE_KEY, JSON.stringify(storeData));
-      localStorage.setItem(LAST_ORDER_KEY, orderId);
 
       cart = [];
       saveCart();
       closeModal('cartModal');
       renderHeaderAndMode();
-      openTrackerModal();
+      openPhoneHistoryModal();
       showToast(`تم إرسال طلبك بنجاح! رقم الطلب #${orderId}`);
     }
 
-    async function openTrackerModal() {
-      await syncFromFirebase();
-      const orderId = localStorage.getItem(LAST_ORDER_KEY);
-      const ord = storeData.orders.find(o => o.id === orderId);
-      const box = document.getElementById('trackerContent');
+    // --- سجل الطلبات برقم الجوال + إعادة الطلب ---
+    function openPhoneHistoryModal() {
+      document.getElementById('loginPhoneInput').value = loggedPhone || '';
+      document.getElementById('logoutPhoneBtn').style.display = loggedPhone ? 'inline-block' : 'none';
+      renderPhoneHistoryContent();
+      document.getElementById('phoneHistoryModal').classList.add('open');
+      syncFromFirebase();
+    }
 
+    async function loginWithPhone() {
+      const rawPhone = document.getElementById('loginPhoneInput').value.trim();
+      if (normalizePhone(rawPhone).length < 9) {
+        showToast('أدخل رقم جوال صحيح (9 أرقام على الأقل)');
+        return;
+      }
+      loggedPhone = rawPhone;
+      localStorage.setItem(LOGGED_PHONE_KEY, loggedPhone);
+      syncCustomerFields('phone', loggedPhone);
+      document.getElementById('logoutPhoneBtn').style.display = 'inline-block';
+      renderHeaderAndMode();
+      await syncFromFirebase();
+      renderPhoneHistoryContent();
+      showToast(`تم تسجيل الدخول برقم ${loggedPhone}`);
+    }
+
+    function logoutPhone() {
+      loggedPhone = '';
+      localStorage.removeItem(LOGGED_PHONE_KEY);
+      document.getElementById('loginPhoneInput').value = '';
+      document.getElementById('logoutPhoneBtn').style.display = 'none';
+      renderHeaderAndMode();
+      renderPhoneHistoryContent();
+      showToast('تم تسجيل الخروج من الرقم');
+    }
+
+    function getStatusText(status) {
+      const map = {
+        NEW: 'بانتظار قبول المطعم',
+        PREPARING: 'قيد التحضير في المطبخ',
+        READY: 'جاهز للاستلام من الفرع',
+        OUT: 'خرج مع المندوب',
+        DONE: 'تم التسليم بنجاح',
+        REJECTED: 'مرفوض'
+      };
+      return map[status] || status;
+    }
+
+    function parseReorderLines(itemsSummary) {
+      return String(itemsSummary || '')
+        .split('\n')
+        .map(line => line.replace(/^[•\-*]\s*/, '').trim())
+        .filter(Boolean)
+        .map(line => {
+          const noteMatch = line.match(/\s*\[ملاحظة:\s*(.*?)\]\s*$/);
+          const note = noteMatch ? noteMatch[1].trim() : '';
+          let rest = noteMatch ? line.slice(0, noteMatch.index).trim() : line;
+
+          const qtyMatch = rest.match(/^(\d+)\s*[x×]\s+(.+)$/i);
+          const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1]) || 1) : 1;
+          rest = qtyMatch ? qtyMatch[2].trim() : rest;
+
+          const optsMatch = rest.match(/^(.+?)\s*\(([^()]*)\)\s*$/);
+          const rawName = optsMatch ? optsMatch[1].trim() : rest;
+          const optionsText = optsMatch ? optsMatch[2].trim() : '';
+
+          return { qty, rawName, optionsText, note };
+        });
+    }
+
+    function findMatchingMenuItem(rawName) {
+      const cleanTarget = String(rawName || '').trim().toLowerCase();
+      if (!cleanTarget) return null;
+
+      const items = Array.isArray(storeData.items) ? storeData.items : [];
+      const exact = items.find(it => String(it.name || '').trim().toLowerCase() === cleanTarget);
+      if (exact) return exact;
+
+      return items.find(it => {
+        const n = String(it.name || '').trim().toLowerCase();
+        return n.includes(cleanTarget) || cleanTarget.includes(n);
+      }) || null;
+    }
+
+    function computeReorderUnitPrice(menuItem, optionsText) {
+      let base = Number(menuItem.price) || 0;
+      const groups = Array.isArray(menuItem.optionGroups) ? menuItem.optionGroups : [];
+      const chosenParts = String(optionsText || '')
+        .split('•')
+        .map(s => s.trim())
+        .filter(Boolean);
+
+      let hasPricedSelection = false;
+
+      groups.forEach(g => {
+        const choices = Array.isArray(g.choices) ? g.choices : [];
+        choices.forEach(ch => {
+          const label = typeof ch === 'string' ? ch : ch.label;
+          const chPrice = typeof ch === 'object' ? (Number(ch.price) || 0) : 0;
+          if (chPrice > 0 && chosenParts.some(p => p === label || p.includes(label))) {
+            if (g.priced && !hasPricedSelection) {
+              base = chPrice;
+              hasPricedSelection = true;
+            } else {
+              base += chPrice;
+            }
+          }
+        });
+      });
+
+      return base;
+    }
+
+    function reorderPastOrder(orderId) {
+      const ord = (storeData.orders || []).find(o => String(o.id) === String(orderId));
       if (!ord) {
-        box.innerHTML = '<div style="color:#cbb4b4; text-align:center; padding:18px;">لا يوجد طلب نشط حالياً.</div>';
-      } else {
-        const statusMap = {
-          NEW: 'بانتظار قبول المطعم لطلبك...',
-          PREPARING: 'تم قبول طلبك وهو قيد التحضير الآن في المطبخ',
-          READY: 'طلبك جاهز للاستلام من فرع الصفا',
-          OUT: 'طلبك خرج مع المندوب وفي الطريق إليك',
-          DONE: 'تم تسليم الطلب بنجاح — بالعافية!',
-          REJECTED: 'عذراً، تعذر قبول الطلب من الفرع'
-        };
-        box.innerHTML = `
-          <div style="background:#190e0e; border:1px solid #4a2a2a; border-radius:10px; padding:14px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-              <strong style="font-size:17px; color:#f6c36b;">طلب رقم #${escapeHtml(ord.id)}</strong>
-              <span class="pill pill-info">${ord.type === 'DELIVERY' ? 'توصيل' : 'استلام من الفرع'}</span>
-            </div>
-            <div style="font-size:14px; color:#9ef0b8; font-weight:bold; margin-bottom:10px;">
-              ${statusMap[ord.status] || ord.status}
-            </div>
-            <div style="font-size:13px; white-space:pre-line; background:#140b0b; padding:10px; border-radius:8px; margin-bottom:10px;">
-              ${escapeHtml(ord.itemsSummary)}
-            </div>
-            <div style="display:flex; justify-content:space-between; font-weight:bold;">
-              <span>الإجمالي:</span>
-              <span style="color:#f6c36b;">${Number(ord.total)} ر.س</span>
-            </div>
-          </div>
-        `;
+        showToast('تعذر العثور على بيانات الطلب');
+        return;
       }
 
-      document.getElementById('trackerModal').classList.add('open');
+      if (ord.type === 'DELIVERY' && storeData.deliveryOpen && ord.district) {
+        const exists = getAllowedDistricts().some(d => d.name === ord.district && d.enabled !== false);
+        if (exists) {
+          selectedDistrictName = ord.district;
+          populateDistrictSelects();
+          updateZoneBanner();
+        }
+      }
+
+      const parsedLines = parseReorderLines(ord.itemsSummary);
+      let addedCount = 0;
+      let unavailableCount = 0;
+
+      parsedLines.forEach(entry => {
+        const menuItem = findMatchingMenuItem(entry.rawName);
+        if (!menuItem || !isItemAvailable(menuItem)) {
+          unavailableCount += 1;
+          return;
+        }
+
+        const unitPrice = computeReorderUnitPrice(menuItem, entry.optionsText);
+        cart.push({
+          cartId: 'c-' + Date.now() + Math.random().toString(16).slice(2, 6),
+          itemId: menuItem.id,
+          name: menuItem.name,
+          optionsText: entry.optionsText,
+          note: entry.note,
+          unitPrice,
+          qty: entry.qty
+        });
+        addedCount += 1;
+      });
+
+      if (addedCount === 0) {
+        showToast('الأصناف في هذا الطلب غير متوفرة حالياً');
+        return;
+      }
+
+      saveCart();
+      closeModal('phoneHistoryModal');
+      openCartModal();
+
+      if (unavailableCount > 0) {
+        showToast(`تمت إضافة ${addedCount} أصناف للسلة (وهناك ${unavailableCount} غير متوفر حالياً)`);
+      } else {
+        showToast('تمت إضافة أصناف الطلب السابق إلى السلة');
+      }
+    }
+
+    function renderPhoneHistoryContent() {
+      const box = document.getElementById('phoneHistoryList');
+      if (!loggedPhone) {
+        box.innerHTML = '<div style="color:#cbb4b4; text-align:center; padding:18px; background:#190e0e; border-radius:10px;">سجّل رقم جوالك بالأعلى لعرض جميع طلباتك السابقة والحالية.</div>';
+        return;
+      }
+
+      const targetDigits = normalizePhone(loggedPhone);
+      const matchingOrders = (storeData.orders || [])
+        .filter(o => {
+          const orderPhone = normalizePhone(o.phone || '');
+          if (orderPhone) return orderPhone === targetDigits;
+          return String(o.customer || '').includes(loggedPhone);
+        })
+        .sort((a, b) => Number(b.id) - Number(a.id));
+
+      if (!matchingOrders.length) {
+        box.innerHTML = `<div style="color:#cbb4b4; text-align:center; padding:18px; background:#190e0e; border-radius:10px;">لا توجد طلبات مسجلة للرقم ${escapeHtml(loggedPhone)} حتى الآن.</div>`;
+        return;
+      }
+
+      box.innerHTML = matchingOrders.map(ord => `
+        <div class="history-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+            <strong style="font-size:16px; color:#f6c36b;">طلب رقم #${escapeHtml(ord.id)}</strong>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <span class="pill pill-info">${escapeHtml(getStatusText(ord.status))}</span>
+              <button type="button" class="btn-primary" style="padding:6px 12px; font-size:12px;" onclick="reorderPastOrder('${escapeHtml(ord.id)}')">
+                ↻ إعادة طلب
+              </button>
+            </div>
+          </div>
+          <div style="font-size:12px; color:#cbb4b4; margin-bottom:8px;">
+            ${ord.type === 'DELIVERY' ? `توصيل (${escapeHtml(ord.district || '')})` : 'استلام من الفرع'} • ${escapeHtml(ord.createdAt || '')}
+          </div>
+          <div style="font-size:13px; white-space:pre-line; background:#140b0b; padding:10px; border-radius:8px; margin-bottom:8px;">
+            ${escapeHtml(ord.itemsSummary)}
+          </div>
+          <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:14px;">
+            <span>الإجمالي:</span>
+            <span style="color:#f6c36b;">${Number(ord.total)} ر.س</span>
+          </div>
+        </div>
+      `).join('');
     }
 
     readLocalStore();
     updateCartBadges();
     syncFromFirebase();
 
-    setInterval(syncFromFirebase, 6000);
+    setInterval(syncFromFirebase, 8000);
 
     window.addEventListener('storage', (e) => {
       if (e.key === SHARED_STATE_KEY) {
