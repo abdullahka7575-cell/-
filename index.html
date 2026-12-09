@@ -358,7 +358,7 @@
         <div>
           <label class="field-label">العنوان الوطني <span class="req">* (إلزامي)</span></label>
           <div style="display:flex; gap:8px;">
-            <input id="quickNationalAddress" type="text" style="margin-bottom:0;" placeholder="مثال: JDBA6339 أو البوادي أو الصفا" oninput="onAddressInputChanged()" />
+            <input id="quickNationalAddress" type="text" style="margin-bottom:0;" placeholder="اكتب العنوان الوطني أو اسم الحي في جدة" oninput="onAddressInputChanged()" />
             <button type="button" class="btn-verify" onclick="verifyDeliveryPrice()">تحقق من سعر التوصيل</button>
           </div>
         </div>
@@ -434,7 +434,7 @@
         <div id="deliveryFields">
           <label class="field-label">العنوان الوطني <span class="req">* (إلزامي)</span></label>
           <div style="display:flex; gap:8px;">
-            <input id="checkoutNationalAddress" type="text" placeholder="أدخل العنوان الوطني" oninput="syncCustomerFields('nationalAddress', this.value)" />
+            <input id="checkoutNationalAddress" type="text" placeholder="أدخل العنوان الوطني أو اسم الحي في جدة" oninput="syncCustomerFields('nationalAddress', this.value)" />
             <button type="button" class="btn-verify" onclick="verifyDeliveryPrice()">تحقق من سعر التوصيل</button>
           </div>
 
@@ -493,15 +493,210 @@
     const CUSTOMER_CART_KEY = 'ALREWAQ_CUSTOMER_CART_V1';
     const LAST_ORDER_KEY = 'ALREWAQ_LAST_CUSTOMER_ORDER_ID';
 
-    const FALLBACK_DISTRICTS = [
-      { id: 'jd-43', name: 'الصفا', code: 'JED-043', fee: 10, minOrder: 10, enabled: true },
-      { id: 'jd-44', name: 'المروة', code: 'JED-044', fee: 15, minOrder: 15, enabled: true },
-      { id: 'jd-45', name: 'الفيصلية', code: 'JED-045', fee: 15, minOrder: 20, enabled: true },
-      { id: 'jd-46', name: 'الربوة', code: 'JED-046', fee: 15, minOrder: 20, enabled: true },
-      { id: 'jd-47', name: 'النزهة', code: 'JED-047', fee: 15, minOrder: 20, enabled: true },
-      { id: 'jd-48', name: 'البوادي', code: 'JED-048', fee: 15, minOrder: 20, enabled: true },
-      { id: 'jd-49', name: 'الرحاب', code: 'JED-049', fee: 15, minOrder: 20, enabled: true }
+    // القائمة الكاملة لأحياء مدينة جدة ونطاقاتها
+    const ALL_JEDDAH_DISTRICTS_LIST = [
+      // نطاق الصفا والأحياء المجاورة
+      { name: 'الصفا', fee: 10, minOrder: 10 },
+      { name: 'المروة', fee: 15, minOrder: 15 },
+      { name: 'البوادي', fee: 15, minOrder: 20 },
+      { name: 'الفيصلية', fee: 15, minOrder: 20 },
+      { name: 'الربوة', fee: 15, minOrder: 20 },
+      { name: 'النزهة', fee: 15, minOrder: 20 },
+      { name: 'الرحاب', fee: 15, minOrder: 20 },
+      { name: 'المنار', fee: 15, minOrder: 20 },
+      { name: 'الأجواد', fee: 15, minOrder: 20 },
+      { name: 'السامر', fee: 15, minOrder: 20 },
+      { name: 'الريان', fee: 15, minOrder: 20 },
+      { name: 'الكوثر', fee: 15, minOrder: 20 },
+      { name: 'السلامة', fee: 15, minOrder: 20 },
+      { name: 'الروضة', fee: 15, minOrder: 20 },
+      { name: 'الزهرة', fee: 15, minOrder: 20 },
+      { name: 'الخالدية', fee: 15, minOrder: 20 },
+      { name: 'العزيزية', fee: 15, minOrder: 20 },
+      { name: 'مشرفة', fee: 15, minOrder: 20 },
+      { name: 'بني مالك', fee: 15, minOrder: 20 },
+      { name: 'النسيم', fee: 15, minOrder: 20 },
+      { name: 'الورود', fee: 15, minOrder: 20 },
+
+      // وسط جدة والأحياء التاريخية
+      { name: 'الأندلس', fee: 18, minOrder: 25 },
+      { name: 'الحمراء', fee: 18, minOrder: 25 },
+      { name: 'الشرفية', fee: 18, minOrder: 25 },
+      { name: 'الرويس', fee: 18, minOrder: 25 },
+      { name: 'السليمانية', fee: 18, minOrder: 25 },
+      { name: 'الفيحاء', fee: 18, minOrder: 25 },
+      { name: 'الجامعة', fee: 18, minOrder: 25 },
+      { name: 'الروابي', fee: 18, minOrder: 25 },
+      { name: 'الثغر', fee: 18, minOrder: 25 },
+      { name: 'الكندرة', fee: 18, minOrder: 25 },
+      { name: 'البغدادية الشرقية', fee: 18, minOrder: 25 },
+      { name: 'البغدادية الغربية', fee: 18, minOrder: 25 },
+      { name: 'الهنداوية', fee: 20, minOrder: 25 },
+      { name: 'السبيل', fee: 20, minOrder: 25 },
+      { name: 'الصحيفة', fee: 20, minOrder: 25 },
+      { name: 'العمارية', fee: 20, minOrder: 25 },
+      { name: 'البلد', fee: 20, minOrder: 25 },
+      { name: 'المظلوم', fee: 20, minOrder: 25 },
+      { name: 'الشام', fee: 20, minOrder: 25 },
+      { name: 'اليمن', fee: 20, minOrder: 25 },
+      { name: 'البحر', fee: 20, minOrder: 25 },
+
+      // شرق جدة والحمدانية وأبرق الرغامة
+      { name: 'المنتزه', fee: 18, minOrder: 25 },
+      { name: 'أم حبلين الشرقية', fee: 18, minOrder: 25 },
+      { name: 'أم حبلين الغربية', fee: 18, minOrder: 25 },
+      { name: 'بريمان', fee: 18, minOrder: 25 },
+      { name: 'التلال', fee: 18, minOrder: 25 },
+      { name: 'الحجاز', fee: 18, minOrder: 25 },
+      { name: 'الرواسي', fee: 18, minOrder: 25 },
+      { name: 'العسلاء', fee: 18, minOrder: 25 },
+      { name: 'الحمدانية', fee: 20, minOrder: 25 },
+      { name: 'الصالحية', fee: 20, minOrder: 25 },
+      { name: 'الفروسية', fee: 20, minOrder: 25 },
+      { name: 'البشائر', fee: 20, minOrder: 25 },
+      { name: 'الرحمانية', fee: 20, minOrder: 25 },
+      { name: 'الفلاح', fee: 20, minOrder: 25 },
+      { name: 'التوفيق', fee: 20, minOrder: 25 },
+      { name: 'المودة', fee: 20, minOrder: 25 },
+      { name: 'البيان', fee: 20, minOrder: 25 },
+      { name: 'الندى', fee: 20, minOrder: 25 },
+      { name: 'الوداد', fee: 20, minOrder: 25 },
+      { name: 'الصفوة', fee: 20, minOrder: 25 },
+      { name: 'البدور', fee: 20, minOrder: 25 },
+      { name: 'الوفاء', fee: 20, minOrder: 25 },
+      { name: 'الرياض', fee: 20, minOrder: 25 },
+      { name: 'الصفحة', fee: 20, minOrder: 25 },
+      { name: 'المجد', fee: 20, minOrder: 25 },
+      { name: 'رضوى', fee: 20, minOrder: 25 },
+      { name: 'البوادر', fee: 20, minOrder: 25 },
+      { name: 'أم سدرة', fee: 20, minOrder: 25 },
+      { name: 'الهجرة', fee: 20, minOrder: 25 },
+      { name: 'المحاميد', fee: 20, minOrder: 25 },
+      { name: 'الحرازات', fee: 22, minOrder: 30 },
+      { name: 'الشروق', fee: 20, minOrder: 25 },
+      { name: 'الواحة', fee: 18, minOrder: 25 },
+      { name: 'قويزة', fee: 20, minOrder: 25 },
+      { name: 'المنتزهات', fee: 20, minOrder: 25 },
+      { name: 'النخيل', fee: 18, minOrder: 25 },
+      { name: 'السليمانية الشرقية', fee: 18, minOrder: 25 },
+      { name: 'أم السلم', fee: 22, minOrder: 30 },
+      { name: 'الرغامة', fee: 20, minOrder: 25 },
+      { name: 'كتانة', fee: 20, minOrder: 25 },
+      { name: 'الحفنة', fee: 20, minOrder: 25 },
+      { name: 'القوس', fee: 20, minOrder: 25 },
+      { name: 'مريخ', fee: 20, minOrder: 25 },
+
+      // شمال جدة وأبحر وذهبان وثول
+      { name: 'الشاطئ', fee: 18, minOrder: 25 },
+      { name: 'النعيم', fee: 15, minOrder: 20 },
+      { name: 'النهضة', fee: 15, minOrder: 20 },
+      { name: 'المحمدية', fee: 18, minOrder: 25 },
+      { name: 'البساتين', fee: 18, minOrder: 25 },
+      { name: 'المرجان', fee: 20, minOrder: 25 },
+      { name: 'الأصالة', fee: 20, minOrder: 25 },
+      { name: 'أبحر الجنوبية', fee: 22, minOrder: 30 },
+      { name: 'مطار الملك عبدالعزيز', fee: 20, minOrder: 25 },
+      { name: 'أبحر الشمالية', fee: 25, minOrder: 35 },
+      { name: 'الأمواج', fee: 25, minOrder: 35 },
+      { name: 'البحيرات', fee: 25, minOrder: 35 },
+      { name: 'الخليج', fee: 25, minOrder: 35 },
+      { name: 'الزمرد', fee: 25, minOrder: 35 },
+      { name: 'الزهور', fee: 25, minOrder: 35 },
+      { name: 'الشراع', fee: 25, minOrder: 35 },
+      { name: 'الصواري', fee: 25, minOrder: 35 },
+      { name: 'الفردوس', fee: 25, minOrder: 35 },
+      { name: 'الفنار', fee: 25, minOrder: 35 },
+      { name: 'اللؤلؤ', fee: 25, minOrder: 35 },
+      { name: 'المنارات', fee: 25, minOrder: 35 },
+      { name: 'النجمة', fee: 25, minOrder: 35 },
+      { name: 'النور', fee: 25, minOrder: 35 },
+      { name: 'الياقوت', fee: 25, minOrder: 35 },
+      { name: 'خليج سلمان', fee: 28, minOrder: 40 },
+      { name: 'طيبة', fee: 25, minOrder: 35 },
+      { name: 'الرحيلي', fee: 25, minOrder: 35 },
+      { name: 'الجزيرة', fee: 25, minOrder: 35 },
+      { name: 'الدرة', fee: 28, minOrder: 40 },
+      { name: 'الربيع', fee: 25, minOrder: 35 },
+      { name: 'الشرقية', fee: 25, minOrder: 35 },
+      { name: 'الشويضي', fee: 25, minOrder: 35 },
+      { name: 'العبير', fee: 25, minOrder: 35 },
+      { name: 'العشيرية', fee: 25, minOrder: 35 },
+      { name: 'العقيق', fee: 25, minOrder: 35 },
+      { name: 'الغدير', fee: 25, minOrder: 35 },
+      { name: 'الغربية', fee: 25, minOrder: 35 },
+      { name: 'الفرقان', fee: 25, minOrder: 35 },
+      { name: 'المجامع', fee: 25, minOrder: 35 },
+      { name: 'المروج', fee: 25, minOrder: 35 },
+      { name: 'المزيرعة', fee: 25, minOrder: 35 },
+      { name: 'الهزاعية', fee: 25, minOrder: 35 },
+      { name: 'اليسر', fee: 25, minOrder: 35 },
+      { name: 'طابة', fee: 25, minOrder: 35 },
+      { name: 'قباء', fee: 25, minOrder: 35 },
+      { name: 'ذهبان', fee: 30, minOrder: 45 },
+      { name: 'ثول', fee: 35, minOrder: 50 },
+
+      // جنوب جدة
+      { name: 'النزلة اليمانية', fee: 20, minOrder: 25 },
+      { name: 'النزلة الشرقية', fee: 20, minOrder: 25 },
+      { name: 'غليل', fee: 20, minOrder: 25 },
+      { name: 'القريات', fee: 20, minOrder: 25 },
+      { name: 'الثعالبة', fee: 20, minOrder: 25 },
+      { name: 'الفاروق', fee: 20, minOrder: 25 },
+      { name: 'بترومين', fee: 22, minOrder: 30 },
+      { name: 'مدائن الفهد', fee: 20, minOrder: 25 },
+      { name: 'الوزيرية', fee: 22, minOrder: 30 },
+      { name: 'الأمير فواز الجنوبي', fee: 22, minOrder: 30 },
+      { name: 'الأمير فواز الشمالي', fee: 22, minOrder: 30 },
+      { name: 'الأمير عبد المجيد', fee: 22, minOrder: 30 },
+      { name: 'العدل', fee: 22, minOrder: 30 },
+      { name: 'الفضل', fee: 22, minOrder: 30 },
+      { name: 'المحجر', fee: 22, minOrder: 30 },
+      { name: 'الأجاويد', fee: 25, minOrder: 35 },
+      { name: 'كيلو 14', fee: 22, minOrder: 30 },
+      { name: 'الهدى', fee: 25, minOrder: 35 },
+      { name: 'السنابل', fee: 25, minOrder: 35 },
+      { name: 'الجوهرة', fee: 25, minOrder: 35 },
+      { name: 'الخمرة', fee: 28, minOrder: 40 },
+      { name: 'الفضيلة', fee: 28, minOrder: 40 },
+      { name: 'أبو جعالة', fee: 25, minOrder: 35 },
+      { name: 'الأثير', fee: 25, minOrder: 35 },
+      { name: 'البركة', fee: 25, minOrder: 35 },
+      { name: 'التضامن', fee: 25, minOrder: 35 },
+      { name: 'التعاون', fee: 25, minOrder: 35 },
+      { name: 'الرحمة', fee: 25, minOrder: 35 },
+      { name: 'الرهناء', fee: 25, minOrder: 35 },
+      { name: 'السهل', fee: 25, minOrder: 35 },
+      { name: 'الشفاء', fee: 25, minOrder: 35 },
+      { name: 'العسيلة', fee: 25, minOrder: 35 },
+      { name: 'العليا', fee: 25, minOrder: 35 },
+      { name: 'الكرامة', fee: 25, minOrder: 35 },
+      { name: 'المرسلات', fee: 25, minOrder: 35 },
+      { name: 'المستقبل', fee: 25, minOrder: 35 },
+      { name: 'الرابية', fee: 25, minOrder: 35 },
+      { name: 'الرمال', fee: 25, minOrder: 35 },
+      { name: 'الساحل', fee: 25, minOrder: 35 },
+      { name: 'السروات', fee: 25, minOrder: 35 },
+      { name: 'السرور', fee: 25, minOrder: 35 },
+      { name: 'الصناعية', fee: 25, minOrder: 35 },
+      { name: 'الضاحية', fee: 25, minOrder: 35 },
+      { name: 'القرينية', fee: 28, minOrder: 40 },
+      { name: 'القوزين', fee: 28, minOrder: 40 },
+      { name: 'المرسى', fee: 25, minOrder: 35 },
+      { name: 'المسرة', fee: 25, minOrder: 35 },
+      { name: 'المليساء', fee: 28, minOrder: 40 },
+      { name: 'الموج', fee: 25, minOrder: 35 },
+      { name: 'الوادي', fee: 25, minOrder: 35 },
+      { name: 'قاعدة الملك فيصل', fee: 25, minOrder: 35 }
     ];
+
+    const FALLBACK_DISTRICTS = ALL_JEDDAH_DISTRICTS_LIST.map((d, idx) => ({
+      id: `jd-${idx + 1}`,
+      name: d.name,
+      code: `JED-${String(idx + 1).padStart(3, '0')}`,
+      fee: d.fee,
+      minOrder: d.minOrder,
+      enabled: true
+    }));
 
     const FALLBACK_STORE = {
       storeOpen: true,
@@ -751,9 +946,44 @@
       orders: []
     };
 
-    // ربط رموز العنوان الوطني بأحياء جدة المعروفة بدون تخمين عشوائي
+    // قاموس رموز العنوان الوطني في جدة
     const KNOWN_POSTAL_CODE_ZONES = {
-      'JDBA6339': 'البوادي'
+      'JDBA6339': 'البوادي',
+      'JDJA7801': 'المنار'
+    };
+
+    const ENGLISH_ALIASES = {
+      'safa': 'الصفا',
+      'al safa': 'الصفا',
+      'marwa': 'المروة',
+      'marwah': 'المروة',
+      'al marwah': 'المروة',
+      'bawadi': 'البوادي',
+      'al bawadi': 'البوادي',
+      'manar': 'المنار',
+      'al manar': 'المنار',
+      'faisaliyah': 'الفيصلية',
+      'rabwah': 'الربوة',
+      'nuzhah': 'النزهة',
+      'rehab': 'الرحاب',
+      'ajwad': 'الأجواد',
+      'samer': 'السامر',
+      'rayyan': 'الريان',
+      'kawthar': 'الكوثر',
+      'salamah': 'السلامة',
+      'rawdah': 'الروضة',
+      'zahra': 'الزهرة',
+      'khalidiyah': 'الخالدية',
+      'aziziyah': 'العزيزية',
+      'mushrifah': 'مشرفة',
+      'hamdaniyah': 'الحمدانية',
+      'obhur': 'أبحر الجنوبية',
+      'shati': 'الشاطئ',
+      'naeem': 'النعيم',
+      'nahdah': 'النهضة',
+      'mohammadiyyah': 'المحمدية',
+      'basateen': 'البساتين',
+      'murjan': 'المرجان'
     };
 
     let storeData = FALLBACK_STORE;
@@ -770,6 +1000,17 @@
         const raw = localStorage.getItem(SHARED_STATE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
+          const mergedDistricts = (parsed.districts && parsed.districts.length)
+            ? [...parsed.districts]
+            : [...FALLBACK_DISTRICTS];
+
+          // دمج أي حي من قائمة جدة الكاملة غير موجود في التخزين
+          FALLBACK_DISTRICTS.forEach(fd => {
+            if (!mergedDistricts.some(d => d.name === fd.name)) {
+              mergedDistricts.push(fd);
+            }
+          });
+
           storeData = {
             ...FALLBACK_STORE,
             ...parsed,
@@ -777,7 +1018,7 @@
             settings: { ...FALLBACK_STORE.settings, ...(parsed.settings || {}) },
             categories: (parsed.categories && parsed.categories.length) ? parsed.categories : FALLBACK_STORE.categories,
             items: (parsed.items && parsed.items.length) ? parsed.items : FALLBACK_STORE.items,
-            districts: (parsed.districts && parsed.districts.length) ? parsed.districts : FALLBACK_DISTRICTS,
+            districts: mergedDistricts,
             orders: Array.isArray(parsed.orders) ? parsed.orders : []
           };
           return;
@@ -851,34 +1092,48 @@
       }
     }
 
+    function normalizeArabic(text) {
+      return String(text || '')
+        .replace(/[أإآ]/g, 'ا')
+        .replace(/ة/g, 'ه')
+        .replace(/ى/g, 'ي')
+        .trim();
+    }
+
     function resolveZoneFromNationalAddress(rawAddr) {
       const addr = (rawAddr || '').trim();
       if (!addr) return null;
 
       const upperCompact = addr.toUpperCase().replace(/\s+/g, '');
       const lower = addr.toLowerCase();
-      const activeDistricts = storeData.districts.filter(d => d.enabled !== false);
+      const normAddr = normalizeArabic(addr);
+      const allDistricts = storeData.districts;
 
-      // 1. مطابقة الرمز الوطني المعروف في خريطة الرموز
+      // 1. مطابقة الرمز الوطني المعروف
       for (const [postalCode, mappedDistrictName] of Object.entries(KNOWN_POSTAL_CODE_ZONES)) {
         if (upperCompact.includes(postalCode)) {
-          const z = activeDistricts.find(d => d.name === mappedDistrictName);
-          if (z) return z;
+          return allDistricts.find(d => d.name === mappedDistrictName) || null;
         }
       }
 
-      // 2. مطابقة اسم الحي أو رمز الحي مباشرة في العنوان الوطني
-      for (const d of activeDistricts) {
-        const cleanDist = d.name.replace(/^ال/, '').trim();
-        if (addr.includes(d.name) || (cleanDist.length >= 2 && addr.includes(cleanDist))) {
+      // 2. مطابقة الأسماء الإنجليزية الشائعة للأحياء
+      for (const [engKey, arName] of Object.entries(ENGLISH_ALIASES)) {
+        if (lower.includes(engKey)) {
+          return allDistricts.find(d => d.name === arName) || null;
+        }
+      }
+
+      // 3. مطابقة الأسماء العربية الكاملة أولاً (الأطول أولاً لتفادي التداخل مثل أبحر الشمالية vs أبحر الجنوبية)
+      const sortedByLen = [...allDistricts].sort((a, b) => b.name.length - a.name.length);
+      for (const d of sortedByLen) {
+        const normName = normalizeArabic(d.name);
+        const withoutAl = normName.replace(/^ال/, '').trim();
+        if (normAddr.includes(normName) || (withoutAl.length >= 3 && normAddr.includes(withoutAl))) {
           return d;
         }
         if (d.code && lower.includes(d.code.toLowerCase())) {
           return d;
         }
-        if (d.name === 'الصفا' && (lower.includes('safa') || addr.includes('صفا'))) return d;
-        if (d.name === 'المروة' && (lower.includes('marwa') || lower.includes('marwah') || addr.includes('مروة'))) return d;
-        if (d.name === 'البوادي' && (lower.includes('bawadi') || lower.includes('al bawadi') || addr.includes('بوادي'))) return d;
       }
 
       return null;
@@ -902,7 +1157,18 @@
       const matched = resolveZoneFromNationalAddress(addr);
       if (!matched) {
         verifiedDeliveryZone = null;
-        const msg = 'لم يتم التعرف على الحي من هذا العنوان الوطني تلقائياً؛ يرجى كتابة اسم الحي في جدة (مثل: البوادي، الصفا، المروة) ثم الضغط على تحقق من سعر التوصيل.';
+        const msg = 'لم يتم التعرف على الحي من هذا العنوان الوطني تلقائياً؛ يرجى كتابة اسم الحي في جدة بوضوح ثم الضغط على تحقق من سعر التوصيل.';
+        if (box1) { box1.className = 'verify-result-box err'; box1.textContent = msg; }
+        if (box2) { box2.className = 'verify-result-box err'; box2.textContent = msg; }
+        if (document.getElementById('cartModal').classList.contains('open')) {
+          renderCartSummary();
+        }
+        return;
+      }
+
+      if (matched.enabled === false) {
+        verifiedDeliveryZone = null;
+        const msg = `عذراً، التوصيل إلى حي ${matched.name} غير متاح حالياً من الفرع.`;
         if (box1) { box1.className = 'verify-result-box err'; box1.textContent = msg; }
         if (box2) { box2.className = 'verify-result-box err'; box2.textContent = msg; }
         if (document.getElementById('cartModal').classList.contains('open')) {
@@ -1267,7 +1533,7 @@
 
       if (isDelivery && !verifiedDeliveryZone) {
         const autoZone = resolveZoneFromNationalAddress(getCurrentAddressValue());
-        if (autoZone) verifiedDeliveryZone = autoZone;
+        if (autoZone && autoZone.enabled !== false) verifiedDeliveryZone = autoZone;
       }
 
       const deliveryFee = isDelivery && verifiedDeliveryZone ? (Number(verifiedDeliveryZone.fee) || 0) : 0;
@@ -1330,10 +1596,11 @@
         }
 
         if (!verifiedDeliveryZone) {
-          verifiedDeliveryZone = resolveZoneFromNationalAddress(nationalAddress);
+          const z = resolveZoneFromNationalAddress(nationalAddress);
+          if (z && z.enabled !== false) verifiedDeliveryZone = z;
         }
         if (!verifiedDeliveryZone) {
-          showToast('يرجى الضغط على «تحقق من سعر التوصيل» وتوضيح الحي');
+          showToast('يرجى الضغط على «تحقق من سعر التوصيل» وتوضيح الحي في جدة');
           return;
         }
 
