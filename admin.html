@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>الرواق العنابي — لوحة الكاشير والإدارة</title>
+  <style>
+    :root {
+      --maroon: #58111a;
+      --maroon-dark: #3b0a10;
+      --gold: #eab308;
+      --bg: #f6f4f2;
+      --card: #ffffff;
+      --text: #1e191a;
+      --muted: #665e61;
+      --border: #e4dcd6;
+      --ok: #15803d;
+      --bad: #b91c1c;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Tajawal", "Segoe UI", Tahoma, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 48px; }
+    header {
+      background: linear-gradient(135deg, var(--maroon), var(--maroon-dark));
+      color: #fff; padding: 14px 16px; position: sticky; top: 0; z-index: 20;
+    }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .brand-title { font-size: 17px; font-weight: 800; }
+    .db-pill { font-size: 12px; color: #bbf7d0; font-weight: 700; }
+    .tabs { display: flex; gap: 8px; overflow-x: auto; margin-top: 12px; padding-bottom: 4px; }
+    .tab-btn {
+      padding: 8px 14px; border-radius: 10px; border: none; background: rgba(255,255,255,0.15);
+      color: #fff; font-weight: 800; font-size: 13px; cursor: pointer; white-space: nowrap;
+    }
+    .tab-btn.active { background: var(--gold); color: var(--maroon-dark); }
+    .container { max-width: 920px; margin: 16px auto; padding: 0 14px; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.04);
+    }
+    h2 { font-size: 16px; font-weight: 800; margin-bottom: 12px; color: var(--maroon-dark); }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+    label { display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; }
+    input, select {
+      width: 100%; padding: 9px 11px; border-radius: 9px; border: 1px solid #d4cbc4; font-size: 13px;
+    }
+    .btn {
+      border: none; border-radius: 9px; padding: 8px 13px; font-weight: 800; font-size: 12px; cursor: pointer;
+    }
+    .btn-primary { background: var(--maroon); color: #fff; }
+    .btn-gold { background: var(--gold); color: var(--maroon-dark); }
+    .btn-green { background: var(--ok); color: #fff; }
+    .btn-red { background: var(--bad); color: #fff; }
+    .btn-outline { background: #fff; color: var(--maroon); border: 1px solid var(--maroon); }
+    .row-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+      padding: 12px; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 8px; background: #fcfbfa;
+    }
+    .muted { color: var(--muted); font-size: 12px; }
+    .tag { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+    .tag-delivery { background: #dbeafe; color: #1d4ed8; }
+    .tag-pickup { background: #fef3c7; color: #92400e; }
+    .nav-link { color: #fff; text-decoration: none; font-size: 12px; font-weight: 800; background: rgba(255,255,255,0.15); padding: 6px 10px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="top-bar">
+      <div>
+        <div class="brand-title">الرواق العنابي — الكاشير والإدارة (المصدر الأساسي)</div>
+        <div class="db-pill">● متصل ومتزامن لحظياً مع واجهة العميل والمناديب</div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <a class="nav-link" href="index.html">واجهة العميل</a>
+        <a class="nav-link" href="driver.html">صفحة المناديب</a>
+        <button class="btn btn-red" onclick="toggleStoreOpen()">فتح / إغلاق المطعم</button>
+      </div>
+    </div>
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('orders', this)">📋 الطلبات الحية</button>
+      <button class="tab-btn" onclick="switchTab('menu', this)">🍽️ المنيو والتصنيفات</button>
+      <button class="tab-btn" onclick="switchTab('districts', this)">📍 الفروع وأحياء جدة</button>
+      <button class="tab-btn" onclick="switchTab('settings', this)">⚙️ إعدادات الفرع</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div id="tab-orders" class="panel active">
+      <div class="card">
+        <h2>إدارة الطلبات (توصيل واستلام من الفرع)</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+          <button class="btn btn-outline" onclick="setOrderFilter('all')">الكل</button>
+          <button class="btn btn-outline" onclick="setOrderFilter('new')">جديدة</button>
+          <button class="btn btn-outline" onclick="setOrderFilter('preparing')">قيد التحضير</button>
+          <button class="btn btn-outline" onclick="setOrderFilter('driver')">مع المندوب / جاهز</button>
+          <button class="btn btn-outline" onclick="setOrderFilter('delivered')">تم التسليم</button>
+        </div>
+        <div id="orders-container"></div>
+      </div>
+    </div>
+
+    <div id="tab-menu" class="panel">
+      <div class="card">
+        <h2>إضافة صنف جديد للمنيو</h2>
+        <div class="grid-4">
+          <div>
+            <label>اسم الصنف</label>
+            <input id="new-item-name" type="text" placeholder="مثال: بوكس الرواق" />
+          </div>
+          <div>
+            <label>التصنيف</label>
+            <input id="new-item-cat" type="text" placeholder="بوكسات الجمعات" />
+          </div>
+          <div>
+            <label>السعر (ر.س)</label>
+            <input id="new-item-price" type="number" min="0" step="0.5" placeholder="58" />
+          </div>
+          <div>
+            <label>السعرات الحرارية</label>
+            <input id="new-item-cal" type="number" min="0" placeholder="2080" />
+          </div>
+        </div>
+        <div style="margin-top:10px;">
+          <label>الوصف / المكونات</label>
+          <input id="new-item-desc" type="text" placeholder="مثال: 30 ورق عنب - 10 ملفوف - 8 كبة - 6 منتو" />
+        </div>
+        <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-green" onclick="addMenuItem()">+ إضافة صنف</button>
+          <button class="btn btn-gold" onclick="restoreDefaultMenu()">استعادة منيو الرواق المعتمد (21 صنف)</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>جميع أصناف المنيو الحالية (أي تعديل أو حذف ينعكس فوراً عند العميل)</h2>
+        <div id="menu-admin-list"></div>
+      </div>
+    </div>
+
+    <div id="tab-districts" class="panel">
+      <div class="card">
+        <h2>بيانات الفرع الرئيسي</h2>
+        <div class="grid-2">
+          <div>
+            <label>اسم الفرع</label>
+            <input id="branch-name-input" type="text" />
+          </div>
+          <div>
+            <label>وصف العنوان</label>
+            <input id="branch-addr-input" type="text" />
+          </div>
+        </div>
+        <div style="margin-top:10px;">
+          <button class="btn btn-primary" onclick="saveBranchBasic()">حفظ بيانات الفرع</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>إضافة حي جديد في جدة</h2>
+        <div class="grid-4">
+          <div>
+            <label>اسم الحي</label>
+            <input id="new-dist-name" type="text" placeholder="مثال: النزهة" />
+          </div>
+          <div>
+            <label>رمز الحي / العنوان الوطني</label>
+            <input id="new-dist-code" type="text" placeholder="مثال: JDNZHA" />
+          </div>
+          <div>
+            <label>رسوم التوصيل (ر.س)</label>
+            <input id="new-dist-fee" type="number" min="0" placeholder="15" />
+          </div>
+          <div>
+            <label>الحد الأدنى للطلب (ر.س)</label>
+            <input id="new-dist-min" type="number" min="0" placeholder="20" />
+          </div>
+        </div>
+        <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-green" onclick="addDistrict()">+ إضافة حي</button>
+          <button class="btn btn-gold" onclick="restoreDefaultDistricts()">تحميل قائمة أحياء جدة بالتسعيرة المعتمدة (30 حي)</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>أحياء جدة وأسعار التوصيل (المصدر الوحيد للتسعير)</h2>
+        <div id="districts-admin-list"></div>
+      </div>
+    </div>
+
+    <div id="tab-settings" class="panel">
+      <div class="card">
+        <h2>إعدادات التشغيل والتوصيل</h2>
+        <div class="grid-2">
+          <div>
+            <label>مدة التوصيل المتوقعة</label>
+            <input id="eta-input" type="text" />
+          </div>
+          <div>
+            <label>رقم التواصل</label>
+            <input id="phone-input" type="text" />
+          </div>
+        </div>
+        <div style="margin-top:12px; display:flex; gap:14px; flex-wrap:wrap;">
+          <label><input type="checkbox" id="delivery-enabled-chk" style="width:auto;" /> تفعيل خدمة التوصيل</label>
+          <label><input type="checkbox" id="pickup-enabled-chk" style="width:auto;" /> تفعيل الاستلام من الفرع</label>
+        </div>
+        <div style="margin-top:12px;">
+          <button class="btn btn-primary" onclick="saveSettings()">حفظ الإعدادات</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="store.js"></script>
+  <script>
+    let state = loadStore();
+    let orderFilter = "all";
+
+    function switchTab(tabName, btnEl) {
+      document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.getElementById(`tab-${tabName}`).classList.add("active");
+      if (btnEl) btnEl.classList.add("active");
+      renderAll();
+    }
+
+    function toggleStoreOpen() {
+      state.branch.isOpen = !state.branch.isOpen;
+      saveStore(state);
+      alert(state.branch.isOpen ? "تم فتح المطعم واستقبال الطلبات." : "تم إغلاق المطعم مؤقتاً.");
+    }
+
+    function setOrderFilter(f) {
+      orderFilter = f;
+      renderOrders();
+    }
+
+    function updateOrderStatus(orderId, status) {
+      const ord = state.orders.find(o => String(o.id) === String(orderId));
+      if (!ord) return;
+      ord.status = status;
+      saveStore(state);
+      renderOrders();
+    }
+
+    function renderOrders() {
+      const container = document.getElementById("orders-container");
+      const list = orderFilter === "all" ? state.orders : state.orders.filter(o => o.status === orderFilter);
+      if (!list.length) {
+        container.innerHTML = `<p class="muted">لا توجد طلبات في هذا التصنيف.</p>`;
+        return;
+      }
+      container.innerHTML = list.map(o => {
+        const isDelivery = o.orderType === "delivery";
+        return `
+          <div class="row-item">
+            <div>
+              <div>
+                <strong>#${o.id}</strong> — ${o.customerName} (${o.phone})
+                <span class="tag ${isDelivery ? "tag-delivery" : "tag-pickup"}">${isDelivery ? "توصيل" : "استلام من الفرع"}</span>
+              </div>
+              <div class="muted">الوقت: ${o.time} • الدفع: ${o.paymentMethod} • الإجمالي: <strong>${o.total} ر.س</strong> ${isDelivery ? `(توصيل: ${o.deliveryFee} ر.س)` : ""}</div>
+              ${isDelivery ? `<div class="muted">العنوان الوطني: <strong>${o.nationalAddress || "-"}</strong> | الموقع: ${o.locationLink || "-"}</div>` : ""}
+              <div class="muted">${(o.items || []).map(i => `${i.qty}× ${i.name}`).join(" ، ")}</div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn btn-outline" onclick="updateOrderStatus('${o.id}', 'preparing')">قيد التحضير</button>
+              ${isDelivery ? `<button class="btn btn-gold" onclick="updateOrderStatus('${o.id}', 'driver')">إرسال للمندوب</button>` : ""}
+              <button class="btn btn-green" onclick="updateOrderStatus('${o.id}', 'delivered')">تم التسليم</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function addMenuItem() {
+      const name = document.getElementById("new-item-name").value.trim();
+      const category = document.getElementById("new-item-cat").value.trim() || "أصناف إضافية";
+      const price = parseFloat(document.getElementById("new-item-price").value);
+      const calories = parseInt(document.getElementById("new-item-cal").value, 10) || 0;
+      const description = document.getElementById("new-item-desc").value.trim();
+
+      if (!name || isNaN(price)) {
+        alert("أدخل اسم الصنف وسعره بشكل صحيح.");
+        return;
+      }
+      state.menu.unshift({
+        id: "item-" + Date.now(),
+        name,
+        category,
+        price,
+        calories,
+        description,
+        available: true
+      });
+      saveStore(state);
+      document.getElementById("new-item-name").value = "";
+      document.getElementById("new-item-price").value = "";
+      document.getElementById("new-item-cal").value = "";
+      document.getElementById("new-item-desc").value = "";
+      renderMenuAdmin();
+    }
+
+    function editMenuItem(id) {
+      const item = state.menu.find(i => i.id === id);
+      if (!item) return;
+      const newPrice = prompt("تعديل السعر (ر.س):", item.price);
+      if (newPrice !== null && !isNaN(parseFloat(newPrice))) {
+        item.price = parseFloat(newPrice);
+      }
+      const newCal = prompt("تعديل السعرات الحرارية:", item.calories || 0);
+      if (newCal !== null && !isNaN(parseInt(newCal, 10))) {
+        item.calories = parseInt(newCal, 10);
+      }
+      saveStore(state);
+      renderMenuAdmin();
+    }
+
+    function toggleMenuAvailable(id) {
+      const item = state.menu.find(i => i.id === id);
+      if (!item) return;
+      item.available = item.available === false ? true : false;
+      saveStore(state);
+      renderMenuAdmin();
+    }
+
+    function deleteMenuItem(id) {
+      if (!confirm("هل أنت متأكد من حذف هذا الصنف نهائياً؟ سيُحذف فوراً من عند العميل.")) return;
+      state.menu = state.menu.filter(i => i.id !== id);
+      saveStore(state);
+      renderMenuAdmin();
+    }
+
+    function restoreDefaultMenu() {
+      if (!confirm("تحميل منيو الرواق العنابي المعتمد (21 صنف) وتحديث القائمة؟")) return;
+      state.menu = JSON.parse(JSON.stringify(DEFAULT_MENU));
+      saveStore(state);
+      renderMenuAdmin();
+    }
+
+    function renderMenuAdmin() {
+      const list = document.getElementById("menu-admin-list");
+      if (!state.menu.length) {
+        list.innerHTML = `<p class="muted">لا توجد منتجات حالياً.</p>`;
+        return;
+      }
+      list.innerHTML = state.menu.map(item => `
+        <div class="row-item">
+          <div>
+            <strong>${item.name}</strong> <span class="muted">(${item.category})</span>
+            <div class="muted">السعر: <strong>${item.price} ر.س</strong> • 🔥 ${item.calories || 0} سعرة • الحالة: <strong>${item.available === false ? "متوقف" : "متاح"}</strong></div>
+            <div class="muted">${item.description || ""}</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn btn-outline" onclick="editMenuItem('${item.id}')">تعديل السعر/السعرات</button>
+            <button class="btn btn-gold" onclick="toggleMenuAvailable('${item.id}')">${item.available === false ? "تفعيل" : "إخفاء"}</button>
+            <button class="btn btn-red" onclick="deleteMenuItem('${item.id}')">حذف</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function saveBranchBasic() {
+      state.branch.name = document.getElementById("branch-name-input").value.trim() || "فرع حي الصفا - جدة";
+      state.branch.addressDesc = document.getElementById("branch-addr-input").value.trim() || "جدة، حي الصفا";
+      saveStore(state);
+      alert("تم حفظ بيانات الفرع.");
+    }
+
+    function addDistrict() {
+      const name = document.getElementById("new-dist-name").value.trim();
+      const code = document.getElementById("new-dist-code").value.trim().toUpperCase();
+      const deliveryFee = parseFloat(document.getElementById("new-dist-fee").value);
+      const minOrder = parseFloat(document.getElementById("new-dist-min").value);
+      if (!name || isNaN(deliveryFee) || isNaN(minOrder)) {
+        alert("أدخل اسم الحي ورسوم التوصيل والحد الأدنى.");
+        return;
+      }
+      state.districts.unshift({
+        id: "dist-" + Date.now(),
+        name,
+        code,
+        deliveryFee,
+        minOrder,
+        active: true
+      });
+      saveStore(state);
+      document.getElementById("new-dist-name").value = "";
+      document.getElementById("new-dist-code").value = "";
+      document.getElementById("new-dist-fee").value = "";
+      document.getElementById("new-dist-min").value = "";
+      renderDistrictsAdmin();
+    }
+
+    function editDistrict(id) {
+      const d = state.districts.find(x => x.id === id);
+      if (!d) return;
+      const fee = prompt(`رسوم التوصيل لحي ${d.name} (ر.س):`, d.deliveryFee);
+      if (fee !== null && !isNaN(parseFloat(fee))) d.deliveryFee = parseFloat(fee);
+      const min = prompt(`الحد الأدنى للطلب لحي ${d.name} (ر.س):`, d.minOrder);
+      if (min !== null && !isNaN(parseFloat(min))) d.minOrder = parseFloat(min);
+      saveStore(state);
+      renderDistrictsAdmin();
+    }
+
+    function deleteDistrict(id) {
+      if (!confirm("حذف الحي من لوحة التحكم؟ سيُحذف مباشرة من نظام التسعير عند العميل.")) return;
+      state.districts = state.districts.filter(x => x.id !== id);
+      saveStore(state);
+      renderDistrictsAdmin();
+    }
+
+    function restoreDefaultDistricts() {
+      if (!confirm("تحميل قائمة أحياء جدة بالتسعيرة المعتمدة؟")) return;
+      state.districts = JSON.parse(JSON.stringify(DEFAULT_DISTRICTS));
+      saveStore(state);
+      renderDistrictsAdmin();
+    }
+
+    function renderDistrictsAdmin() {
+      document.getElementById("branch-name-input").value = state.branch.name || "";
+      document.getElementById("branch-addr-input").value = state.branch.addressDesc || "";
+
+      const list = document.getElementById("districts-admin-list");
+      if (!state.districts.length) {
+        list.innerHTML = `<p class="muted">لا توجد أحياء مضافة حالياً.</p>`;
+        return;
+      }
+      list.innerHTML = state.districts.map(d => `
+        <div class="row-item">
+          <div>
+            <strong>${d.name}</strong> <span class="muted">(رمز: ${d.code || "-"})</span>
+            <div class="muted">رسوم التوصيل: <strong>${d.deliveryFee} ر.س</strong> • الحد الأدنى: <strong>${d.minOrder} ر.س</strong></div>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-outline" onclick="editDistrict('${d.id}')">تعديل السعر/الحد</button>
+            <button class="btn btn-red" onclick="deleteDistrict('${d.id}')">حذف</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function saveSettings() {
+      state.branch.etaText = document.getElementById("eta-input").value.trim() || "35 - 45 دقيقة";
+      state.branch.phone = document.getElementById("phone-input").value.trim() || "";
+      state.branch.deliveryEnabled = document.getElementById("delivery-enabled-chk").checked;
+      state.branch.pickupEnabled = document.getElementById("pickup-enabled-chk").checked;
+      saveStore(state);
+      alert("تم حفظ إعدادات الفرع.");
+    }
+
+    function renderSettings() {
+      document.getElementById("eta-input").value = state.branch.etaText || "35 - 45 دقيقة";
+      document.getElementById("phone-input").value = state.branch.phone || "";
+      document.getElementById("delivery-enabled-chk").checked = state.branch.deliveryEnabled !== false;
+      document.getElementById("pickup-enabled-chk").checked = state.branch.pickupEnabled !== false;
+    }
+
+    function renderAll() {
+      renderOrders();
+      renderMenuAdmin();
+      renderDistrictsAdmin();
+      renderSettings();
+    }
+
+    window.addEventListener("alrewaq:updated", (e) => {
+      state = e.detail || loadStore();
+      renderAll();
+    });
+
+    window.addEventListener("storage", () => {
+      state = loadStore();
+      renderAll();
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>
