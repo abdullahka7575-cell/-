@@ -10,7 +10,6 @@
     .container { max-width: 1120px; margin: 0 auto; padding: 14px; }
     h1, h2, h3 { margin-top: 0; color: #f6c36b; }
 
-    /* الهيدر العلوي */
     .hero-header {
       background: linear-gradient(135deg, #281414 0%, #1b0e0e 100%);
       border: 1px solid #4a2929;
@@ -34,7 +33,6 @@
     .pill-closed { background: #6b1d1d; color: #ffb3b3; border: 1px solid #9c2b2b; }
     .pill-info { background: #2f1c1c; color: #f6c36b; border: 1px solid #593535; }
 
-    /* محول نوع الطلب (توصيل / استلام) */
     .mode-switcher {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -65,7 +63,6 @@
       cursor: not-allowed;
     }
 
-    /* صندوق بيانات التوصيل المباشر في الصفحة */
     .delivery-quick-box {
       background: #231414;
       border: 1px solid #593535;
@@ -99,7 +96,6 @@
       color: #ffb3b3;
     }
 
-    /* شريط الفرع والخريطة */
     .branch-bar {
       background: #231414;
       border: 1px solid #472828;
@@ -114,7 +110,6 @@
       font-size: 13px;
     }
 
-    /* شريط التصنيفات الثابت */
     .cat-tabs {
       position: sticky;
       top: 0;
@@ -144,7 +139,6 @@
       border-color: #f6c36b;
     }
 
-    /* شبكة الأصناف */
     .cat-section { margin-bottom: 24px; }
     .items-grid {
       display: grid;
@@ -187,14 +181,12 @@
       padding-top: 10px;
     }
 
-    /* الأزرار */
     button { border: none; border-radius: 8px; font-weight: bold; cursor: pointer; transition: 0.15s; }
     button:hover:not(:disabled) { opacity: 0.92; }
     .btn-primary { background: #c88a2b; color: #160e0e; padding: 10px 14px; font-size: 13px; }
     .btn-secondary { background: #3b2424; color: #fff; border: 1px solid #6b4141; padding: 8px 12px; font-size: 13px; }
     .btn-verify { background: #236b3b; color: #fff; padding: 10px 14px; font-size: 13px; white-space: nowrap; }
 
-    /* الشريط السفلي للسلة */
     .floating-cart-bar {
       position: fixed;
       bottom: 14px;
@@ -215,7 +207,6 @@
       cursor: pointer;
     }
 
-    /* النوافذ المنبثقة */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -344,7 +335,6 @@
 </head>
 <body>
   <div class="container">
-    <!-- الهيدر -->
     <header class="hero-header">
       <div>
         <h1 style="margin-bottom:4px;">الرواق العنابي — فرع الصفا</h1>
@@ -357,20 +347,18 @@
       </div>
     </header>
 
-    <!-- اختيار التوصيل أو الاستلام -->
     <div class="mode-switcher">
       <button id="btnModeDelivery" class="mode-btn active" onclick="setOrderMode('DELIVERY')">توصيل إلى عنواني</button>
       <button id="btnModePickup" class="mode-btn" onclick="setOrderMode('PICKUP')">استلام من الفرع (الصفا)</button>
     </div>
 
-    <!-- خانة العنوان الوطني والتحقق الفوري من سعر التوصيل + رابط المنزل والتفاصيل والجوال -->
     <section id="deliveryAddressSection" class="delivery-quick-box">
       <h3 style="margin-bottom:10px;">بيانات التوصيل والتحقق من سعر التوصيل</h3>
       <div class="delivery-grid">
         <div>
           <label class="field-label">العنوان الوطني <span class="req">* (إلزامي)</span></label>
           <div style="display:flex; gap:8px;">
-            <input id="quickNationalAddress" type="text" style="margin-bottom:0;" placeholder="اكتب العنوان الوطني (مثال: الصفا، المروة، أو الرمز)" oninput="onAddressInputChanged()" />
+            <input id="quickNationalAddress" type="text" style="margin-bottom:0;" placeholder="مثال: JDBA6339 أو البوادي أو الصفا" oninput="onAddressInputChanged()" />
             <button type="button" class="btn-verify" onclick="verifyDeliveryPrice()">تحقق من سعر التوصيل</button>
           </div>
         </div>
@@ -394,23 +382,18 @@
       <div id="deliveryVerifyResult" class="verify-result-box"></div>
     </section>
 
-    <!-- شريط معلومات الفرع -->
     <div class="branch-bar" id="branchBar"></div>
 
-    <!-- شريط التصنيفات -->
     <nav class="cat-tabs" id="categoryTabs"></nav>
 
-    <!-- قائمة الأصناف -->
     <main id="menuContainer"></main>
   </div>
 
-  <!-- زر السلة العائم -->
   <div id="floatingCartBar" class="floating-cart-bar" onclick="openCartModal()">
     <span>عرض السلة (<span id="floatCount">0</span> أصناف)</span>
     <span id="floatTotal">0 ر.س</span>
   </div>
 
-  <!-- نافذة تخصيص الصنف -->
   <div id="productModal" class="modal-backdrop">
     <div class="modal-box">
       <div class="modal-header">
@@ -436,7 +419,6 @@
     </div>
   </div>
 
-  <!-- نافذة السلة وإتمام الطلب -->
   <div id="cartModal" class="modal-backdrop">
     <div class="modal-box">
       <div class="modal-header">
@@ -494,7 +476,6 @@
     </div>
   </div>
 
-  <!-- نافذة متابعة الطلب بعد الإرسال -->
   <div id="trackerModal" class="modal-backdrop">
     <div class="modal-box">
       <div class="modal-header">
@@ -770,6 +751,11 @@
       orders: []
     };
 
+    // ربط رموز العنوان الوطني بأحياء جدة المعروفة بدون تخمين عشوائي
+    const KNOWN_POSTAL_CODE_ZONES = {
+      'JDBA6339': 'البوادي'
+    };
+
     let storeData = FALLBACK_STORE;
     let cart = JSON.parse(localStorage.getItem(CUSTOMER_CART_KEY) || '[]');
     let orderMode = 'DELIVERY';
@@ -777,8 +763,6 @@
     let currentProduct = null;
     let modalQty = 1;
     let modalSelections = {};
-
-    // حالة التحقق التلقائي من العنوان الوطني وسعر التوصيل
     let verifiedDeliveryZone = null;
 
     function readAdminStore() {
@@ -867,15 +851,23 @@
       }
     }
 
-    // تحديد الحي وسعر التوصيل تلقائياً من العنوان الوطني
     function resolveZoneFromNationalAddress(rawAddr) {
       const addr = (rawAddr || '').trim();
       if (!addr) return null;
 
+      const upperCompact = addr.toUpperCase().replace(/\s+/g, '');
       const lower = addr.toLowerCase();
       const activeDistricts = storeData.districts.filter(d => d.enabled !== false);
 
-      // 1. مطابقة اسم الحي أو رمز الحي مباشرة في العنوان الوطني
+      // 1. مطابقة الرمز الوطني المعروف في خريطة الرموز
+      for (const [postalCode, mappedDistrictName] of Object.entries(KNOWN_POSTAL_CODE_ZONES)) {
+        if (upperCompact.includes(postalCode)) {
+          const z = activeDistricts.find(d => d.name === mappedDistrictName);
+          if (z) return z;
+        }
+      }
+
+      // 2. مطابقة اسم الحي أو رمز الحي مباشرة في العنوان الوطني
       for (const d of activeDistricts) {
         const cleanDist = d.name.replace(/^ال/, '').trim();
         if (addr.includes(d.name) || (cleanDist.length >= 2 && addr.includes(cleanDist))) {
@@ -886,17 +878,7 @@
         }
         if (d.name === 'الصفا' && (lower.includes('safa') || addr.includes('صفا'))) return d;
         if (d.name === 'المروة' && (lower.includes('marwa') || lower.includes('marwah') || addr.includes('مروة'))) return d;
-      }
-
-      // 2. إذا كتب رمز عنوان وطني سعودي قياسي (مثل 4 أرقام + 4 أحرف) ضمن نطاق التوصيل الافتراضي لفرع الصفا
-      const isSaudiPostalCode = /[A-Za-z]{3,4}\d{4}|\d{4}[A-Za-z]{2,4}/.test(addr.replace(/\s+/g, ''));
-      if (isSaudiPostalCode && activeDistricts.length) {
-        return activeDistricts.find(d => d.name === 'الصفا') || activeDistricts[0];
-      }
-
-      // 3. في حال كتب وصفاً عاماً داخل جدة بدون ذكر حي غير متاح
-      if (addr.length >= 4 && activeDistricts.length) {
-        return activeDistricts.find(d => d.name === 'الصفا') || activeDistricts[0];
+        if (d.name === 'البوادي' && (lower.includes('bawadi') || lower.includes('al bawadi') || addr.includes('بوادي'))) return d;
       }
 
       return null;
@@ -920,17 +902,20 @@
       const matched = resolveZoneFromNationalAddress(addr);
       if (!matched) {
         verifiedDeliveryZone = null;
-        const msg = 'تعذر التحقق من العنوان الوطني أو أن التوصيل غير متاح لهذا الموقع حالياً.';
+        const msg = 'لم يتم التعرف على الحي من هذا العنوان الوطني تلقائياً؛ يرجى كتابة اسم الحي في جدة (مثل: البوادي، الصفا، المروة) ثم الضغط على تحقق من سعر التوصيل.';
         if (box1) { box1.className = 'verify-result-box err'; box1.textContent = msg; }
         if (box2) { box2.className = 'verify-result-box err'; box2.textContent = msg; }
+        if (document.getElementById('cartModal').classList.contains('open')) {
+          renderCartSummary();
+        }
         return;
       }
 
       verifiedDeliveryZone = matched;
-      const msg = `تم التحقق بنجاح — النطاق: ${matched.name} | سعر التوصيل: ${Number(matched.fee)} ر.س | الحد الأدنى للطلب: ${Number(matched.minOrder)} ر.س`;
+      const msg = `تم التحقق بنجاح — الحي: ${matched.name} | سعر التوصيل: ${Number(matched.fee)} ر.س | الحد الأدنى للطلب: ${Number(matched.minOrder)} ر.س`;
       if (box1) { box1.className = 'verify-result-box ok'; box1.textContent = msg; }
       if (box2) { box2.className = 'verify-result-box ok'; box2.textContent = msg; }
-      showToast(`سعر التوصيل: ${Number(matched.fee)} ر.س`);
+      showToast(`الحي: ${matched.name} — سعر التوصيل: ${Number(matched.fee)} ر.س`);
 
       if (document.getElementById('cartModal').classList.contains('open')) {
         renderCartSummary();
@@ -1046,7 +1031,6 @@
       renderCategoriesAndMenu();
     }
 
-    /* نافذة تخصيص الصنف */
     function openProductModal(itemId) {
       const item = storeData.items.find(i => i.id === itemId);
       if (!item) return;
@@ -1213,7 +1197,6 @@
       bar.style.display = totalItems > 0 ? 'flex' : 'none';
     }
 
-    /* السلة وإتمام الطلب */
     function openCartModal() {
       renderCartModal();
       document.getElementById('cartModal').classList.add('open');
@@ -1313,7 +1296,7 @@
         submitBtn.disabled = true;
       } else if (isDelivery && verifiedDeliveryZone && subTotal < minOrder) {
         warnEl.style.display = 'block';
-        warnEl.textContent = `الحد الأدنى للطلب في هذا النطاق هو ${minOrder} ر.س (المتبقي: ${minOrder - subTotal} ر.س).`;
+        warnEl.textContent = `الحد الأدنى للطلب في حي ${verifiedDeliveryZone.name} هو ${minOrder} ر.س (المتبقي: ${minOrder - subTotal} ر.س).`;
         submitBtn.disabled = true;
       } else {
         warnEl.style.display = 'none';
@@ -1350,7 +1333,7 @@
           verifiedDeliveryZone = resolveZoneFromNationalAddress(nationalAddress);
         }
         if (!verifiedDeliveryZone) {
-          showToast('يرجى الضغط على «تحقق من سعر التوصيل» أولاً');
+          showToast('يرجى الضغط على «تحقق من سعر التوصيل» وتوضيح الحي');
           return;
         }
 
