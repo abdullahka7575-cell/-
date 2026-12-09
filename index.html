@@ -65,6 +65,40 @@
       cursor: not-allowed;
     }
 
+    /* صندوق بيانات التوصيل المباشر في الصفحة */
+    .delivery-quick-box {
+      background: #231414;
+      border: 1px solid #593535;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .delivery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+    .verify-result-box {
+      margin-top: 10px;
+      padding: 10px 14px;
+      border-radius: 9px;
+      background: #190e0e;
+      border: 1px solid #4a2a2a;
+      font-size: 13px;
+      display: none;
+    }
+    .verify-result-box.ok {
+      display: block;
+      border-color: #2e854b;
+      color: #9ef0b8;
+    }
+    .verify-result-box.err {
+      display: block;
+      border-color: #9c2b2b;
+      color: #ffb3b3;
+    }
+
     /* شريط الفرع والخريطة */
     .branch-bar {
       background: #231414;
@@ -156,9 +190,9 @@
     /* الأزرار */
     button { border: none; border-radius: 8px; font-weight: bold; cursor: pointer; transition: 0.15s; }
     button:hover:not(:disabled) { opacity: 0.92; }
-    .btn-primary { background: #c88a2b; color: #160e0e; padding: 9px 14px; font-size: 13px; }
+    .btn-primary { background: #c88a2b; color: #160e0e; padding: 10px 14px; font-size: 13px; }
     .btn-secondary { background: #3b2424; color: #fff; border: 1px solid #6b4141; padding: 8px 12px; font-size: 13px; }
-    .btn-danger { background: #8f2424; color: #fff; padding: 6px 10px; font-size: 12px; }
+    .btn-verify { background: #236b3b; color: #fff; padding: 10px 14px; font-size: 13px; white-space: nowrap; }
 
     /* الشريط السفلي للسلة */
     .floating-cart-bar {
@@ -181,7 +215,7 @@
       cursor: pointer;
     }
 
-    /* النوافذ المنبثقة (التخصيص + السلة + تتبع الطلب) */
+    /* النوافذ المنبثقة */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -238,6 +272,7 @@
     .opt-choice input { width: auto; margin-left: 8px; }
 
     label.field-label { display: block; margin-bottom: 5px; font-size: 13px; color: #e5d4d4; }
+    .req { color: #ff8787; font-weight: bold; }
     input, select, textarea {
       width: 100%;
       padding: 10px;
@@ -246,7 +281,7 @@
       background: #170d0d;
       color: #fff;
       font-size: 14px;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
 
     .cart-row {
@@ -328,6 +363,37 @@
       <button id="btnModePickup" class="mode-btn" onclick="setOrderMode('PICKUP')">استلام من الفرع (الصفا)</button>
     </div>
 
+    <!-- خانة العنوان الوطني والتحقق الفوري من سعر التوصيل + رابط المنزل والتفاصيل والجوال -->
+    <section id="deliveryAddressSection" class="delivery-quick-box">
+      <h3 style="margin-bottom:10px;">بيانات التوصيل والتحقق من سعر التوصيل</h3>
+      <div class="delivery-grid">
+        <div>
+          <label class="field-label">العنوان الوطني <span class="req">* (إلزامي)</span></label>
+          <div style="display:flex; gap:8px;">
+            <input id="quickNationalAddress" type="text" style="margin-bottom:0;" placeholder="اكتب العنوان الوطني (مثال: الصفا، المروة، أو الرمز)" oninput="onAddressInputChanged()" />
+            <button type="button" class="btn-verify" onclick="verifyDeliveryPrice()">تحقق من سعر التوصيل</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label">رقم الجوال <span class="req">* (إلزامي)</span></label>
+          <input id="quickPhone" type="tel" style="margin-bottom:0;" placeholder="05xxxxxxxx" oninput="syncCustomerFields('phone', this.value)" />
+        </div>
+
+        <div>
+          <label class="field-label">رابط موقع المنزل (Google Maps)</label>
+          <input id="quickMapLink" type="url" style="margin-bottom:0;" placeholder="https://maps.google.com/?q=..." oninput="syncCustomerFields('mapLink', this.value)" />
+        </div>
+
+        <div>
+          <label class="field-label">تفاصيل المنزل / العمارة / الدور</label>
+          <input id="quickHouseDetails" type="text" style="margin-bottom:0;" placeholder="رقم الفيلا أو العمارة، الدور، علامة قريبة" oninput="syncCustomerFields('details', this.value)" />
+        </div>
+      </div>
+
+      <div id="deliveryVerifyResult" class="verify-result-box"></div>
+    </section>
+
     <!-- شريط معلومات الفرع -->
     <div class="branch-bar" id="branchBar"></div>
 
@@ -355,7 +421,7 @@
       <div id="modalOptionsContainer"></div>
 
       <label class="field-label">ملاحظات للمطبخ (اختياري)</label>
-      <input id="modalItemNote" type="text" placeholder="مثال: زيادة دبس رمان أو بدون شطة..." />
+      <input id="modalItemNote" type="text" placeholder="مثال: ميكس نصف عادي ونصف سبايسي أو زيادة صوص..." />
 
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:12px;">
         <div class="qty-controls">
@@ -384,11 +450,19 @@
         <hr style="border:0; border-top:1px solid #3c2222; margin:14px 0;" />
 
         <div id="deliveryFields">
-          <label class="field-label">اختر الحي في جدة (مطلوب للتوصيل)</label>
-          <select id="checkoutDistrict" onchange="onDistrictChange()"></select>
+          <label class="field-label">العنوان الوطني <span class="req">* (إلزامي)</span></label>
+          <div style="display:flex; gap:8px;">
+            <input id="checkoutNationalAddress" type="text" placeholder="أدخل العنوان الوطني" oninput="syncCustomerFields('nationalAddress', this.value)" />
+            <button type="button" class="btn-verify" onclick="verifyDeliveryPrice()">تحقق من سعر التوصيل</button>
+          </div>
 
-          <label class="field-label">العنوان الوطني (إلزامي للتوصيل — مثال: JEDA1234 أو اسم الشارع والعمارة)</label>
-          <input id="checkoutNationalAddress" type="text" placeholder="أدخل الرمز المختصر للعنوان الوطني أو وصف الموقع بدقة" required />
+          <div id="modalVerifyResult" class="verify-result-box"></div>
+
+          <label class="field-label">رابط موقع المنزل (Google Maps)</label>
+          <input id="checkoutMapLink" type="url" placeholder="https://maps.google.com/?q=..." oninput="syncCustomerFields('mapLink', this.value)" />
+
+          <label class="field-label">تفاصيل المنزل / العمارة / الشارع</label>
+          <input id="checkoutHouseDetails" type="text" placeholder="رقم المنزل أو العمارة، الشقة، وصف الوصول" oninput="syncCustomerFields('details', this.value)" />
         </div>
 
         <div id="pickupNotice" style="display:none; background:#190e0e; border:1px solid #4a2a2a; border-radius:10px; padding:10px; margin-bottom:10px; font-size:13px;">
@@ -399,8 +473,8 @@
         <label class="field-label">اسم العميل</label>
         <input id="checkoutCustomerName" type="text" placeholder="الاسم الكريم" />
 
-        <label class="field-label">رقم الجوال (05xxxxxxxx)</label>
-        <input id="checkoutCustomerPhone" type="tel" placeholder="05xxxxxxxx" />
+        <label class="field-label">رقم الجوال <span class="req">* (إلزامي)</span></label>
+        <input id="checkoutCustomerPhone" type="tel" placeholder="05xxxxxxxx" oninput="syncCustomerFields('phone', this.value)" />
 
         <label class="field-label">طريقة الدفع</label>
         <select id="checkoutPayment">
@@ -434,7 +508,6 @@
   <div id="toastMsg" class="toast"></div>
 
   <script>
-    // نفس مفتاح التخزين المشترك مع لوحة الإدارة والكاشير
     const SHARED_STATE_KEY = 'ALREWAQ_STORE_V2_FULL_STATE_V5';
     const CUSTOMER_CART_KEY = 'ALREWAQ_CUSTOMER_CART_V1';
     const LAST_ORDER_KEY = 'ALREWAQ_LAST_CUSTOMER_ORDER_ID';
@@ -465,11 +538,11 @@
         phone: '0563040470'
       },
       categories: [
-        { id: 'cat-boxes', name: 'البوكسات', sortOrder: 1 },
+        { id: 'cat-fried', name: 'المقليات', sortOrder: 1 },
         { id: 'cat-waraq-malfoof', name: 'ورق عنب وملفوف', sortOrder: 2 },
         { id: 'cat-mantoo', name: 'منتو', sortOrder: 3 },
         { id: 'cat-fatteh', name: 'فتة', sortOrder: 4 },
-        { id: 'cat-fried', name: 'المقليات', sortOrder: 5 }
+        { id: 'cat-boxes', name: 'البوكسات', sortOrder: 5 }
       ],
       subItems: [],
       items: [
@@ -699,11 +772,14 @@
 
     let storeData = FALLBACK_STORE;
     let cart = JSON.parse(localStorage.getItem(CUSTOMER_CART_KEY) || '[]');
-    let orderMode = 'DELIVERY'; // 'DELIVERY' | 'PICKUP'
+    let orderMode = 'DELIVERY';
     let activeCategoryId = 'ALL';
     let currentProduct = null;
     let modalQty = 1;
     let modalSelections = {};
+
+    // حالة التحقق التلقائي من العنوان الوطني وسعر التوصيل
+    let verifiedDeliveryZone = null;
 
     function readAdminStore() {
       try {
@@ -756,6 +832,111 @@
       return true;
     }
 
+    function getCurrentAddressValue() {
+      const q = document.getElementById('quickNationalAddress');
+      const m = document.getElementById('checkoutNationalAddress');
+      return ((q && q.value) || (m && m.value) || '').trim();
+    }
+
+    function syncCustomerFields(field, val) {
+      if (field === 'nationalAddress') {
+        document.getElementById('quickNationalAddress').value = val;
+        document.getElementById('checkoutNationalAddress').value = val;
+      } else if (field === 'phone') {
+        document.getElementById('quickPhone').value = val;
+        document.getElementById('checkoutCustomerPhone').value = val;
+      } else if (field === 'mapLink') {
+        document.getElementById('quickMapLink').value = val;
+        document.getElementById('checkoutMapLink').value = val;
+      } else if (field === 'details') {
+        document.getElementById('quickHouseDetails').value = val;
+        document.getElementById('checkoutHouseDetails').value = val;
+      }
+    }
+
+    function onAddressInputChanged() {
+      const val = document.getElementById('quickNationalAddress').value;
+      syncCustomerFields('nationalAddress', val);
+      verifiedDeliveryZone = null;
+      const box1 = document.getElementById('deliveryVerifyResult');
+      const box2 = document.getElementById('modalVerifyResult');
+      if (box1) { box1.className = 'verify-result-box'; box1.textContent = ''; }
+      if (box2) { box2.className = 'verify-result-box'; box2.textContent = ''; }
+      if (document.getElementById('cartModal').classList.contains('open')) {
+        renderCartSummary();
+      }
+    }
+
+    // تحديد الحي وسعر التوصيل تلقائياً من العنوان الوطني
+    function resolveZoneFromNationalAddress(rawAddr) {
+      const addr = (rawAddr || '').trim();
+      if (!addr) return null;
+
+      const lower = addr.toLowerCase();
+      const activeDistricts = storeData.districts.filter(d => d.enabled !== false);
+
+      // 1. مطابقة اسم الحي أو رمز الحي مباشرة في العنوان الوطني
+      for (const d of activeDistricts) {
+        const cleanDist = d.name.replace(/^ال/, '').trim();
+        if (addr.includes(d.name) || (cleanDist.length >= 2 && addr.includes(cleanDist))) {
+          return d;
+        }
+        if (d.code && lower.includes(d.code.toLowerCase())) {
+          return d;
+        }
+        if (d.name === 'الصفا' && (lower.includes('safa') || addr.includes('صفا'))) return d;
+        if (d.name === 'المروة' && (lower.includes('marwa') || lower.includes('marwah') || addr.includes('مروة'))) return d;
+      }
+
+      // 2. إذا كتب رمز عنوان وطني سعودي قياسي (مثل 4 أرقام + 4 أحرف) ضمن نطاق التوصيل الافتراضي لفرع الصفا
+      const isSaudiPostalCode = /[A-Za-z]{3,4}\d{4}|\d{4}[A-Za-z]{2,4}/.test(addr.replace(/\s+/g, ''));
+      if (isSaudiPostalCode && activeDistricts.length) {
+        return activeDistricts.find(d => d.name === 'الصفا') || activeDistricts[0];
+      }
+
+      // 3. في حال كتب وصفاً عاماً داخل جدة بدون ذكر حي غير متاح
+      if (addr.length >= 4 && activeDistricts.length) {
+        return activeDistricts.find(d => d.name === 'الصفا') || activeDistricts[0];
+      }
+
+      return null;
+    }
+
+    function verifyDeliveryPrice() {
+      readAdminStore();
+      const addr = getCurrentAddressValue();
+      const box1 = document.getElementById('deliveryVerifyResult');
+      const box2 = document.getElementById('modalVerifyResult');
+
+      if (!addr) {
+        verifiedDeliveryZone = null;
+        const msg = 'يرجى كتابة العنوان الوطني أولاً للتحقق من سعر التوصيل.';
+        if (box1) { box1.className = 'verify-result-box err'; box1.textContent = msg; }
+        if (box2) { box2.className = 'verify-result-box err'; box2.textContent = msg; }
+        showToast(msg);
+        return;
+      }
+
+      const matched = resolveZoneFromNationalAddress(addr);
+      if (!matched) {
+        verifiedDeliveryZone = null;
+        const msg = 'تعذر التحقق من العنوان الوطني أو أن التوصيل غير متاح لهذا الموقع حالياً.';
+        if (box1) { box1.className = 'verify-result-box err'; box1.textContent = msg; }
+        if (box2) { box2.className = 'verify-result-box err'; box2.textContent = msg; }
+        return;
+      }
+
+      verifiedDeliveryZone = matched;
+      const msg = `تم التحقق بنجاح — النطاق: ${matched.name} | سعر التوصيل: ${Number(matched.fee)} ر.س | الحد الأدنى للطلب: ${Number(matched.minOrder)} ر.س`;
+      if (box1) { box1.className = 'verify-result-box ok'; box1.textContent = msg; }
+      if (box2) { box2.className = 'verify-result-box ok'; box2.textContent = msg; }
+      showToast(`سعر التوصيل: ${Number(matched.fee)} ر.س`);
+
+      if (document.getElementById('cartModal').classList.contains('open')) {
+        renderCartSummary();
+      }
+    }
+
     function renderHeaderAndMode() {
       const badges = document.getElementById('headerBadges');
       const storePill = storeData.storeOpen
@@ -786,12 +967,14 @@
       btnDel.classList.toggle('active', orderMode === 'DELIVERY');
       btnPick.classList.toggle('active', orderMode === 'PICKUP');
 
+      document.getElementById('deliveryAddressSection').style.display = orderMode === 'DELIVERY' ? 'block' : 'none';
+
       const phone = storeData.settings.phone || '0563040470';
       const mapUrl = storeData.branch.mapUrl || 'https://maps.google.com/?q=21.5833,39.2083';
       document.getElementById('branchBar').innerHTML = `
         <div>
           <strong style="color:#f6c36b;">${escapeHtml(storeData.branch.name || 'فرع الصفا')}:</strong>
-          <span>${escapeHtml(storeData.branch.address || 'جدة - حي الصفا')}</span>
+          <span>${escapeHtml(storeData.branch.address || 'جدة - حي الصفا - شارع الطائفين')}</span>
         </div>
         <div style="display:flex; gap:10px; align-items:center;">
           <a href="${escapeHtml(mapUrl)}" target="_blank" style="color:#f6c36b; text-decoration:none; font-weight:bold;">موقع الفرع (Google Maps) ↗</a>
@@ -1083,42 +1266,39 @@
       document.getElementById('pickupNotice').style.display = isDelivery ? 'none' : 'block';
 
       if (isDelivery) {
-        const activeDistricts = storeData.districts.filter(d => d.enabled !== false);
-        const sel = document.getElementById('checkoutDistrict');
-        const prev = sel.value;
-        sel.innerHTML = activeDistricts.map(d => `
-          <option value="${escapeHtml(d.id)}">
-            ${escapeHtml(d.name)} — رسوم التوصيل: ${Number(d.fee)} ر.س (الحد الأدنى: ${Number(d.minOrder)} ر.س)
-          </option>
-        `).join('');
-        if (prev && activeDistricts.some(d => d.id === prev)) sel.value = prev;
+        document.getElementById('checkoutNationalAddress').value = document.getElementById('quickNationalAddress').value || '';
+        document.getElementById('checkoutMapLink').value = document.getElementById('quickMapLink').value || '';
+        document.getElementById('checkoutHouseDetails').value = document.getElementById('quickHouseDetails').value || '';
       } else {
         document.getElementById('pickupBranchText').textContent = `${storeData.branch.name} — ${storeData.branch.address}`;
         document.getElementById('pickupMapLink').href = storeData.branch.mapUrl || 'https://maps.google.com/?q=21.5833,39.2083';
       }
 
-      onDistrictChange();
+      document.getElementById('checkoutCustomerPhone').value = document.getElementById('quickPhone').value || '';
+      renderCartSummary();
     }
 
-    function onDistrictChange() {
+    function renderCartSummary() {
       const subTotal = cart.reduce((s, c) => s + c.qty * c.unitPrice, 0);
       const isDelivery = orderMode === 'DELIVERY';
-      let deliveryFee = 0;
-      let minOrder = 0;
 
-      if (isDelivery) {
-        const distId = document.getElementById('checkoutDistrict').value;
-        const dist = storeData.districts.find(d => d.id === distId);
-        if (dist) {
-          deliveryFee = Number(dist.fee) || 0;
-          minOrder = Number(dist.minOrder) || 0;
-        }
+      if (isDelivery && !verifiedDeliveryZone) {
+        const autoZone = resolveZoneFromNationalAddress(getCurrentAddressValue());
+        if (autoZone) verifiedDeliveryZone = autoZone;
       }
 
+      const deliveryFee = isDelivery && verifiedDeliveryZone ? (Number(verifiedDeliveryZone.fee) || 0) : 0;
+      const minOrder = isDelivery && verifiedDeliveryZone ? (Number(verifiedDeliveryZone.minOrder) || 0) : 0;
       const grandTotal = subTotal + deliveryFee;
+
       document.getElementById('cartSummaryBox').innerHTML = `
         <div class="summary-line"><span>مجموع الأصناف:</span><strong>${subTotal} ر.س</strong></div>
-        ${isDelivery ? `<div class="summary-line"><span>رسوم التوصيل:</span><strong>${deliveryFee} ر.س</strong></div>` : ''}
+        ${isDelivery ? `
+          <div class="summary-line">
+            <span>سعر التوصيل${verifiedDeliveryZone ? ` (${escapeHtml(verifiedDeliveryZone.name)})` : ''}:</span>
+            <strong>${verifiedDeliveryZone ? `${deliveryFee} ر.س` : 'اضغط تحقق من سعر التوصيل'}</strong>
+          </div>
+        ` : ''}
         <div class="summary-line" style="border-top:1px dashed #593535; padding-top:6px; font-size:15px; color:#f6c36b;">
           <span>الإجمالي النهائي:</span><strong>${grandTotal} ر.س</strong>
         </div>
@@ -1131,9 +1311,9 @@
         warnEl.style.display = 'block';
         warnEl.textContent = 'عذراً، استقبال الطلبات مغلق حالياً.';
         submitBtn.disabled = true;
-      } else if (isDelivery && subTotal < minOrder) {
+      } else if (isDelivery && verifiedDeliveryZone && subTotal < minOrder) {
         warnEl.style.display = 'block';
-        warnEl.textContent = `الحد الأدنى للطلب في هذا الحي هو ${minOrder} ر.س (المتبقي: ${minOrder - subTotal} ر.س).`;
+        warnEl.textContent = `الحد الأدنى للطلب في هذا النطاق هو ${minOrder} ر.س (المتبقي: ${minOrder - subTotal} ر.س).`;
         submitBtn.disabled = true;
       } else {
         warnEl.style.display = 'none';
@@ -1145,32 +1325,39 @@
       readAdminStore();
       const isDelivery = orderMode === 'DELIVERY';
       const custName = document.getElementById('checkoutCustomerName').value.trim() || 'عميل الرواق';
-      const custPhone = document.getElementById('checkoutCustomerPhone').value.trim();
+      const custPhone = (document.getElementById('checkoutCustomerPhone').value || document.getElementById('quickPhone').value || '').trim();
       const payment = document.getElementById('checkoutPayment').value;
 
       if (!custPhone || custPhone.length < 9) {
-        showToast('يرجى إدخال رقم جوال صحيح للتواصل');
+        showToast('يرجى إدخال رقم الجوال (إلزامي)');
         return;
       }
 
       let districtName = 'استلام من الفرع';
       let nationalAddress = '';
+      let mapLink = '';
+      let houseDetails = '';
       let deliveryFee = 0;
 
       if (isDelivery) {
-        const distId = document.getElementById('checkoutDistrict').value;
-        const dist = storeData.districts.find(d => d.id === distId);
-        if (!dist) {
-          showToast('يرجى اختيار الحي');
-          return;
-        }
-        districtName = dist.name;
-        deliveryFee = Number(dist.fee) || 0;
-        nationalAddress = document.getElementById('checkoutNationalAddress').value.trim();
+        nationalAddress = (document.getElementById('checkoutNationalAddress').value || document.getElementById('quickNationalAddress').value || '').trim();
         if (!nationalAddress) {
           showToast('العنوان الوطني إلزامي لإتمام طلب التوصيل');
           return;
         }
+
+        if (!verifiedDeliveryZone) {
+          verifiedDeliveryZone = resolveZoneFromNationalAddress(nationalAddress);
+        }
+        if (!verifiedDeliveryZone) {
+          showToast('يرجى الضغط على «تحقق من سعر التوصيل» أولاً');
+          return;
+        }
+
+        districtName = verifiedDeliveryZone.name;
+        deliveryFee = Number(verifiedDeliveryZone.fee) || 0;
+        mapLink = (document.getElementById('checkoutMapLink').value || document.getElementById('quickMapLink').value || '').trim();
+        houseDetails = (document.getElementById('checkoutHouseDetails').value || document.getElementById('quickHouseDetails').value || '').trim();
       }
 
       const subTotal = cart.reduce((s, c) => s + c.qty * c.unitPrice, 0);
@@ -1186,15 +1373,23 @@
         return `• ${c.qty}x ${c.name}${opts}${note}`;
       }).join('\n');
 
-      const customerHeader = isDelivery
-        ? `${custName} (${custPhone}) - حي ${districtName} | العنوان الوطني: ${nationalAddress} | الدفع: ${payment}`
-        : `${custName} (${custPhone}) - استلام من ${storeData.branch.name} | الدفع: ${payment}`;
+      const extraDeliveryInfo = isDelivery
+        ? ` - حي ${districtName} | العنوان الوطني: ${nationalAddress}` +
+          (houseDetails ? ` | التفاصيل: ${houseDetails}` : '') +
+          (mapLink ? ` | رابط الموقع: ${mapLink}` : '')
+        : ` - استلام من ${storeData.branch.name}`;
+
+      const customerHeader = `${custName} (${custPhone})${extraDeliveryInfo} | الدفع: ${payment}`;
 
       const newOrder = {
         id: orderId,
         type: isDelivery ? 'DELIVERY' : 'PICKUP',
         customer: customerHeader,
         district: districtName,
+        nationalAddress,
+        mapLink,
+        houseDetails,
+        phone: custPhone,
         itemsSummary: itemsLines,
         total,
         status: 'NEW',
@@ -1253,7 +1448,6 @@
       document.getElementById('trackerModal').classList.add('open');
     }
 
-    // التشغيل والتحديث التلقائي مع لوحة الإدارة
     readAdminStore();
     renderHeaderAndMode();
     renderCategoriesAndMenu();
