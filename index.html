@@ -495,7 +495,8 @@
 
   <script>
     const FIREBASE_DB_URL = 'https://alrewaq-alennaby-default-rtdb.asia-southeast1.firebasedatabase.app';
-    const SHARED_STATE_KEY = 'ALREWAQ_STORE_V2_FULL_STATE_V5';
+    const SHARED_STATE_KEY = 'ALREWAQ_STORE_V2_FULL_STATE_V6';
+    const LEGACY_STATE_KEY = 'ALREWAQ_STORE_V2_FULL_STATE_V5';
     const CUSTOMER_CART_KEY = 'ALREWAQ_CUSTOMER_CART_V1';
     const LOGGED_PHONE_KEY = 'ALREWAQ_CUSTOMER_LOGGED_PHONE';
 
@@ -815,6 +816,11 @@
     let modalSelections = {};
     let selectedDistrictName = 'الصفا';
 
+    function toArr(v) {
+      if (!v) return [];
+      return Array.isArray(v) ? v.filter(Boolean) : Object.values(v).filter(Boolean);
+    }
+
     function normalizePhone(p) {
       return String(p || '').replace(/\D/g, '');
     }
@@ -845,27 +851,64 @@
       return list.find(d => d.name === selectedDistrictName) || list[0];
     }
 
+    function isTimeWithinRange(openStr, closeStr) {
+      if (!openStr || !closeStr) return true;
+      const now = new Date();
+      const currentMins = now.getHours() * 60 + now.getMinutes();
+      const [oh, om] = openStr.split(':').map(Number);
+      const [ch, cm] = closeStr.split(':').map(Number);
+      if ([oh, om, ch, cm].some(Number.isNaN)) return true;
+      const openMins = oh * 60 + om;
+      const closeMins = ch * 60 + cm;
+      if (openMins === closeMins) return true;
+      if (openMins < closeMins) return currentMins >= openMins && currentMins < closeMins;
+      return currentMins >= openMins || currentMins < closeMins;
+    }
+
     function applyStoreSnapshot(parsed) {
       if (!parsed || typeof parsed !== 'object') return;
-      const firebaseOrders = parsed.orders
-        ? (Array.isArray(parsed.orders) ? parsed.orders.filter(Boolean) : Object.values(parsed.orders).filter(Boolean))
-        : [];
+      const firebaseOrders = toArr(parsed.orders);
+      const remoteCategories = toArr(parsed.categories);
+      const remoteSubItems = toArr(parsed.subItems);
+      const remoteDistricts = toArr(parsed.districts);
+      const remoteItems = toArr(parsed.items).sort((a, b) => (a._i ?? 1e9) - (b._i ?? 1e9));
+
+      const mergedSettings = { ...FALLBACK_STORE.settings, ...(parsed.settings || {}) };
+
+      let storeOpen = parsed.storeOpen !== undefined ? Boolean(parsed.storeOpen) : FALLBACK_STORE.storeOpen;
+      let deliveryOpen = parsed.deliveryOpen !== undefined ? Boolean(parsed.deliveryOpen) : FALLBACK_STORE.deliveryOpen;
+      let pickupOpen = parsed.pickupOpen !== undefined ? Boolean(parsed.pickupOpen) : FALLBACK_STORE.pickupOpen;
+
+      if (mergedSettings.storeAutoSchedule) {
+        storeOpen = isTimeWithinRange(mergedSettings.storeOpenTime, mergedSettings.storeCloseTime);
+      }
+      if (mergedSettings.deliveryAutoSchedule) {
+        deliveryOpen = storeOpen && isTimeWithinRange(mergedSettings.deliveryOpenTime, mergedSettings.deliveryCloseTime);
+      }
+      if (mergedSettings.pickupAutoSchedule) {
+        pickupOpen = storeOpen && isTimeWithinRange(mergedSettings.pickupOpenTime, mergedSettings.pickupCloseTime);
+      }
 
       storeData = {
         ...FALLBACK_STORE,
         ...parsed,
-        storeOpen: parsed.storeOpen !== undefined ? Boolean(parsed.storeOpen) : FALLBACK_STORE.storeOpen,
-        deliveryOpen: parsed.deliveryOpen !== undefined ? Boolean(parsed.deliveryOpen) : FALLBACK_STORE.deliveryOpen,
-        pickupOpen: parsed.pickupOpen !== undefined ? Boolean(parsed.pickupOpen) : FALLBACK_STORE.pickupOpen,
+        storeOpen,
+        deliveryOpen,
+        pickupOpen,
         nextOrderSeq: Number(parsed.nextOrderSeq) || FALLBACK_STORE.nextOrderSeq,
         branch: { ...FALLBACK_STORE.branch, ...(parsed.branch || {}) },
-        settings: { ...FALLBACK_STORE.settings, ...(parsed.settings || {}) },
-        categories: (Array.isArray(parsed.categories) && parsed.categories.length) ? parsed.categories : FALLBACK_STORE.categories,
-        items: (Array.isArray(parsed.items) && parsed.items.length) ? parsed.items : FALLBACK_STORE.items,
+        settings: mergedSettings,
+        categories: remoteCategories.length ? remoteCategories : FALLBACK_STORE.categories,
+        subItems: remoteSubItems,
+        items: remoteItems.length ? remoteItems : FALLBACK_STORE.items,
+        districts: remoteDistricts.length ? remoteDistricts : FALLBACK_STORE.districts,
         orders: firebaseOrders
       };
 
-      localStorage.setItem(SHARED_STATE_KEY, JSON.stringify(storeData));
+      try {
+        localStorage.setItem(SHARED_STATE_KEY, JSON.stringify(storeData));
+      } catch (e) {}
+
       populateDistrictSelects();
       renderHeaderAndMode();
       renderCategoriesAndMenu();
@@ -880,9 +923,11 @@
 
     function readLocalStore() {
       try {
-        const raw = localStorage.getItem(SHARED_STATE_KEY);
+        const raw = localStorage.getItem(SHARED_STATE_KEY) || localStorage.getItem(LEGACY_STATE_KEY);
         if (raw) {
-          applyStoreSnapshot(JSON.parse(raw));
+          const parsed = JSON.parse(raw);
+          delete parsed._lite;
+          applyStoreSnapshot(parsed);
           return;
         }
       } catch (e) {}
@@ -1068,7 +1113,7 @@
       const menuEl = document.getElementById('menuContainer');
 
       menuEl.innerHTML = targetCats.map(cat => {
-        const catItems = storeData.items.filter(it => it.categoryId === cat.id);
+        const catItems = storeData.items.filter(it => it && it.categoryId === cat.id);
         if (!catItems.length) return '';
 
         return `
@@ -1119,10 +1164,11 @@
       document.getElementById('modalItemNote').value = '';
       document.getElementById('modalQtyVal').textContent = '1';
 
-      const groups = Array.isArray(item.optionGroups) ? item.optionGroups : [];
+      const groups = toArr(item.optionGroups);
       groups.forEach((g, idx) => {
         const min = Number(g.minSelect) || 0;
-        modalSelections[idx] = (min > 0 && g.choices && g.choices.length) ? [0] : [];
+        const choices = toArr(g.choices);
+        modalSelections[idx] = (min > 0 && choices.length) ? [0] : [];
       });
 
       renderModalOptions();
@@ -1132,7 +1178,7 @@
 
     function renderModalOptions() {
       const container = document.getElementById('modalOptionsContainer');
-      const groups = Array.isArray(currentProduct.optionGroups) ? currentProduct.optionGroups : [];
+      const groups = toArr(currentProduct.optionGroups);
 
       if (!groups.length) {
         container.innerHTML = '';
@@ -1142,13 +1188,14 @@
       container.innerHTML = groups.map((g, gIdx) => {
         const isRadio = Number(g.maxSelect) === 1;
         const selectedArr = modalSelections[gIdx] || [];
+        const choices = toArr(g.choices);
         return `
           <div class="opt-group">
             <div style="display:flex; justify-content:space-between; align-items:center;">
               <strong style="color:#f6c36b; font-size:14px;">${escapeHtml(g.title)}</strong>
               <small style="color:#cbb4b4;">${Number(g.minSelect) > 0 ? 'إلزامي' : 'اختياري'} (حد أقصى ${Number(g.maxSelect) || 1})</small>
             </div>
-            ${(g.choices || []).map((ch, cIdx) => {
+            ${choices.map((ch, cIdx) => {
               const label = typeof ch === 'string' ? ch : ch.label;
               const price = typeof ch === 'string' ? 0 : (Number(ch.price) || 0);
               const checked = selectedArr.includes(cIdx);
@@ -1188,15 +1235,16 @@
 
     function getUnitConfiguredPrice() {
       if (!currentProduct) return 0;
-      const groups = Array.isArray(currentProduct.optionGroups) ? currentProduct.optionGroups : [];
+      const groups = toArr(currentProduct.optionGroups);
       let base = Number(currentProduct.price) || 0;
       let hasPricedSelection = false;
 
       groups.forEach((g, gIdx) => {
+        const choices = toArr(g.choices);
         const picked = modalSelections[gIdx] || [];
         picked.forEach(cIdx => {
-          const ch = g.choices[cIdx];
-          const chPrice = typeof ch === 'object' ? (Number(ch.price) || 0) : 0;
+          const ch = choices[cIdx];
+          const chPrice = typeof ch === 'object' && ch ? (Number(ch.price) || 0) : 0;
           if (chPrice > 0) {
             if (g.priced && !hasPricedSelection) {
               base = chPrice;
@@ -1222,19 +1270,20 @@
     }
 
     function confirmAddToCart() {
-      const groups = Array.isArray(currentProduct.optionGroups) ? currentProduct.optionGroups : [];
+      const groups = toArr(currentProduct.optionGroups);
       const chosenLabels = [];
 
       for (let gIdx = 0; gIdx < groups.length; gIdx++) {
         const g = groups[gIdx];
+        const choices = toArr(g.choices);
         const picked = modalSelections[gIdx] || [];
         if (picked.length < (Number(g.minSelect) || 0)) {
           showToast(`يرجى الاختيار من: ${g.title}`);
           return;
         }
         picked.forEach(cIdx => {
-          const ch = g.choices[cIdx];
-          chosenLabels.push(typeof ch === 'string' ? ch : ch.label);
+          const ch = choices[cIdx];
+          if (ch) chosenLabels.push(typeof ch === 'string' ? ch : ch.label);
         });
       }
 
@@ -1468,13 +1517,20 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(nextSeq)
         });
+        await fetch(`${FIREBASE_DB_URL}/meta/rev.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Date.now())
+        });
       } catch (e) {}
 
       loggedPhone = custPhone;
       localStorage.setItem(LOGGED_PHONE_KEY, loggedPhone);
       storeData.nextOrderSeq = nextSeq;
       storeData.orders.unshift(newOrder);
-      localStorage.setItem(SHARED_STATE_KEY, JSON.stringify(storeData));
+      try {
+        localStorage.setItem(SHARED_STATE_KEY, JSON.stringify(storeData));
+      } catch (e) {}
 
       cart = [];
       saveCart();
@@ -1484,7 +1540,6 @@
       showToast(`تم إرسال طلبك بنجاح! رقم الطلب #${orderId}`);
     }
 
-    // --- سجل الطلبات برقم الجوال + إعادة الطلب ---
     function openPhoneHistoryModal() {
       document.getElementById('loginPhoneInput').value = loggedPhone || '';
       document.getElementById('logoutPhoneBtn').style.display = loggedPhone ? 'inline-block' : 'none';
@@ -1569,7 +1624,7 @@
 
     function computeReorderUnitPrice(menuItem, optionsText) {
       let base = Number(menuItem.price) || 0;
-      const groups = Array.isArray(menuItem.optionGroups) ? menuItem.optionGroups : [];
+      const groups = toArr(menuItem.optionGroups);
       const chosenParts = String(optionsText || '')
         .split('•')
         .map(s => s.trim())
@@ -1578,7 +1633,7 @@
       let hasPricedSelection = false;
 
       groups.forEach(g => {
-        const choices = Array.isArray(g.choices) ? g.choices : [];
+        const choices = toArr(g.choices);
         choices.forEach(ch => {
           const label = typeof ch === 'string' ? ch : ch.label;
           const chPrice = typeof ch === 'object' ? (Number(ch.price) || 0) : 0;
@@ -1702,10 +1757,10 @@
     updateCartBadges();
     syncFromFirebase();
 
-    setInterval(syncFromFirebase, 8000);
+    setInterval(syncFromFirebase, 5000);
 
     window.addEventListener('storage', (e) => {
-      if (e.key === SHARED_STATE_KEY) {
+      if (e.key === SHARED_STATE_KEY || e.key === LEGACY_STATE_KEY) {
         readLocalStore();
       }
     });
