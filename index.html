@@ -470,7 +470,7 @@
     </div>
   </div>
 
-  <!-- نافذة سجل الطلبات برقم الجوال -->
+  <!-- نافذة تسجيل الدخول برقم الجوال وسجل الطلبات -->
   <div id="phoneHistoryModal" class="modal-backdrop" onclick="backdropClose(event, 'phoneHistoryModal')">
     <div class="modal-box">
       <div class="modal-header">
@@ -493,17 +493,11 @@
 
   <div id="toastMsg" class="toast"></div>
 
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+
   <script>
-    const FIREBASE_WEB_CONFIG = {
-      apiKey: 'AIzaSyB7_PTAkVhSoI9H70i-qTc3pJhmdwulMS4',
-      authDomain: 'alrewaq-alennaby.firebaseapp.com',
-      databaseURL: 'https://alrewaq-alennaby-default-rtdb.asia-southeast1.firebasedatabase.app',
-      projectId: 'alrewaq-alennaby',
-      storageBucket: 'alrewaq-alennaby.firebasestorage.app',
-      messagingSenderId: '84548191124',
-      appId: '1:84548191124:web:5a6251766cf492abb64581'
-    };
-    const FIREBASE_DB_URL = FIREBASE_WEB_CONFIG.databaseURL;
+    const FIREBASE_DB_URL = 'https://alrewaq-alennaby-default-rtdb.asia-southeast1.firebasedatabase.app';
     const SHARED_STATE_KEY = 'ALREWAQ_STORE_V2_FULL_STATE_V6';
     const LEGACY_STATE_KEY = 'ALREWAQ_STORE_V2_FULL_STATE_V5';
     const CUSTOMER_CART_KEY = 'ALREWAQ_CUSTOMER_CART_V1';
@@ -1570,7 +1564,7 @@
       renderHeaderAndMode();
       await syncFromFirebase();
       renderPhoneHistoryContent();
-      showToast(`تم عرض سجل الرقم ${loggedPhone}`);
+      showToast(`تم تسجيل الدخول برقم ${loggedPhone}`);
     }
 
     function logoutPhone() {
@@ -1580,7 +1574,7 @@
       document.getElementById('logoutPhoneBtn').style.display = 'none';
       renderHeaderAndMode();
       renderPhoneHistoryContent();
-      showToast('تم مسح الرقم المحفوظ');
+      showToast('تم تسجيل الخروج من الرقم');
     }
 
     function getStatusText(status) {
@@ -1719,7 +1713,7 @@
     function renderPhoneHistoryContent() {
       const box = document.getElementById('phoneHistoryList');
       if (!loggedPhone) {
-        box.innerHTML = '<div style="color:#cbb4b4; text-align:center; padding:18px; background:#190e0e; border-radius:10px;">أدخل رقم جوالك بالأعلى لعرض جميع طلباتك السابقة والحالية.</div>';
+        box.innerHTML = '<div style="color:#cbb4b4; text-align:center; padding:18px; background:#190e0e; border-radius:10px;">سجّل رقم جوالك بالأعلى لعرض جميع طلباتك السابقة والحالية.</div>';
         return;
       }
 
@@ -1773,6 +1767,253 @@
         readLocalStore();
       }
     });
+
+    /* =====================================================================
+       دخول العملاء: رقم الجوال + كلمة مرور (Firebase Auth — مجاني على خطة Spark)
+       ===================================================================== */
+
+    const FIREBASE_WEB_CONFIG = {
+      apiKey: 'AIzaSyB7_PTAkVhSoI9H70i-qTc3pJhmdwulMS4',
+      authDomain: 'alrewaq-alennaby.firebaseapp.com',
+      projectId: 'alrewaq-alennaby'
+    };
+    const AUTH_EMAIL_DOMAIN = 'phone.alrewaq.app';
+
+    var currentUser = null;
+    var fbAuth = null;
+    var authMode = 'login';
+
+    (function initCustomerAuth() {
+      loggedPhone = '';
+      localStorage.removeItem(LOGGED_PHONE_KEY);
+
+      document.body.insertAdjacentHTML('beforeend', `
+        <div id="authModal" class="modal-backdrop" onclick="backdropClose(event, 'authModal')">
+          <div class="modal-box">
+            <div class="modal-header">
+              <h3 style="margin:0;" id="authTitle">تسجيل الدخول</h3>
+              <button type="button" class="btn-secondary" onclick="closeModal('authModal')">✕ إغلاق</button>
+            </div>
+
+            <label class="field-label">رقم الجوال</label>
+            <input id="authPhoneInput" type="tel" inputmode="numeric" autocomplete="username" placeholder="05xxxxxxxx" />
+
+            <label class="field-label">كلمة المرور (6 خانات على الأقل)</label>
+            <input id="authPassInput" type="password" autocomplete="current-password" placeholder="••••••" />
+
+            <div id="authPass2Box" style="display:none;">
+              <label class="field-label">تأكيد كلمة المرور</label>
+              <input id="authPass2Input" type="password" autocomplete="new-password" placeholder="••••••" />
+            </div>
+
+            <button id="authSubmitBtn" type="button" class="btn-primary" style="width:100%; padding:13px; font-size:15px;" onclick="authSubmit()">دخول</button>
+
+            <div style="text-align:center; margin-top:12px; font-size:13px;">
+              <a href="#" id="authSwitchLink" style="color:#f6c36b; font-weight:bold;" onclick="authToggleMode(); return false;">ليس لديك حساب؟ أنشئ حساباً جديداً</a>
+            </div>
+            <div style="text-align:center; margin-top:8px; font-size:12px; color:#bfa6a6;">نسيت كلمة المرور؟ تواصل مع المطعم لإعادة تفعيل حسابك.</div>
+
+            <div id="authError" style="display:none; color:#ff9e9e; font-size:13px; margin-top:12px; font-weight:bold;"></div>
+          </div>
+        </div>
+      `);
+
+      const modeSwitcher = document.querySelector('.mode-switcher');
+      if (modeSwitcher) {
+        modeSwitcher.insertAdjacentHTML('beforebegin', `
+          <div id="loginBanner" style="display:none; background:#3d1e0c; border:1px solid #f6c36b; color:#ffd48a; padding:12px 14px; border-radius:12px; margin-bottom:14px; font-size:13px; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <span>سجّل دخولك برقم جوالك لتتمكن من إضافة الأصناف للسلة وإرسال الطلب.</span>
+            <button type="button" class="btn-primary" onclick="openAuthModal()">تسجيل الدخول</button>
+          </div>
+        `);
+      }
+
+      const loginInput = document.getElementById('loginPhoneInput');
+      if (loginInput) {
+        const box = loginInput.parentElement.parentElement;
+        const lbl = box.querySelector('label');
+        if (lbl) lbl.textContent = 'حسابك المسجّل برقم الجوال';
+        loginInput.readOnly = true;
+        const enterBtn = box.querySelector('.btn-primary');
+        if (enterBtn) enterBtn.style.display = 'none';
+        const outBtn = document.getElementById('logoutPhoneBtn');
+        if (outBtn) outBtn.textContent = 'تسجيل الخروج';
+      }
+
+      if (typeof firebase === 'undefined') {
+        console.error('Firebase SDK not loaded');
+        applyAuthUI();
+        return;
+      }
+      firebase.initializeApp(FIREBASE_WEB_CONFIG);
+      fbAuth = firebase.auth();
+      fbAuth.languageCode = 'ar';
+
+      fbAuth.onAuthStateChanged(user => {
+        currentUser = user;
+        loggedPhone = user && user.email ? localFromE164(user.email.split('@')[0]) : '';
+        if (loggedPhone) localStorage.setItem(LOGGED_PHONE_KEY, loggedPhone);
+        else localStorage.removeItem(LOGGED_PHONE_KEY);
+        applyAuthUI();
+      });
+
+      const rawFetch = window.fetch.bind(window);
+      window.fetch = async function (url, opts) {
+        try {
+          if (currentUser && typeof url === 'string' && url.startsWith(FIREBASE_DB_URL)) {
+            const token = await currentUser.getIdToken();
+            url += (url.includes('?') ? '&' : '?') + 'auth=' + encodeURIComponent(token);
+            if (opts && opts.method === 'PUT' && /\/orders\/[^/?]+\.json/.test(url) && opts.body) {
+              const o = JSON.parse(opts.body);
+              o.uid = currentUser.uid;
+              o.phone = loggedPhone;
+              opts = { ...opts, body: JSON.stringify(o) };
+            }
+          }
+        } catch (e) { console.warn('auth fetch wrapper', e); }
+        return rawFetch(url, opts);
+      };
+
+      const _openProduct = window.openProductModal;
+      window.openProductModal = function (id) { if (requireLogin()) _openProduct(id); };
+      const _confirmAdd = window.confirmAddToCart;
+      window.confirmAddToCart = function () { if (requireLogin()) _confirmAdd(); };
+      const _openCart = window.openCartModal;
+      window.openCartModal = function () {
+        if (cart.length && !currentUser) { requireLogin(); return; }
+        _openCart();
+      };
+      const _submit = window.submitCustomerOrder;
+      window.submitCustomerOrder = function () { if (requireLogin()) return _submit(); };
+      const _openHistory = window.openPhoneHistoryModal;
+      window.openPhoneHistoryModal = function () { if (requireLogin()) _openHistory(); };
+
+      window.logoutPhone = async function () {
+        try { await fbAuth.signOut(); } catch (e) {}
+        cart = [];
+        saveCart();
+        closeModal('phoneHistoryModal');
+        closeModal('cartModal');
+        showToast('تم تسجيل الخروج');
+      };
+    })();
+
+    function localFromE164(p) {
+      const d = String(p || '').replace(/\D/g, '');
+      return d.startsWith('966') ? '0' + d.slice(3) : d;
+    }
+
+    function toE164(raw) {
+      let d = String(raw || '').replace(/[\s\-()]/g, '');
+      d = d.replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 1632));
+      d = d.replace(/^\+/, '').replace(/^00/, '');
+      if (d.startsWith('966')) d = d.slice(3);
+      if (d.startsWith('0')) d = d.slice(1);
+      return /^5\d{8}$/.test(d) ? '+966' + d : null;
+    }
+
+    function phoneToEmail(e164) {
+      return e164.slice(1) + '@' + AUTH_EMAIL_DOMAIN;
+    }
+
+    function requireLogin() {
+      if (currentUser) return true;
+      openAuthModal();
+      showToast('سجّل دخولك برقم الجوال أولاً');
+      return false;
+    }
+
+    function applyAuthUI() {
+      const logged = Boolean(currentUser);
+      const banner = document.getElementById('loginBanner');
+      if (banner) banner.style.display = logged ? 'none' : 'flex';
+
+      ['quickPhone', 'checkoutCustomerPhone'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.readOnly = logged;
+        el.value = logged ? loggedPhone : '';
+      });
+
+      const li = document.getElementById('loginPhoneInput');
+      if (li) li.value = loggedPhone || '';
+      const outBtn = document.getElementById('logoutPhoneBtn');
+      if (outBtn) outBtn.style.display = logged ? 'inline-block' : 'none';
+
+      renderHeaderAndMode();
+      if (document.getElementById('phoneHistoryModal').classList.contains('open')) renderPhoneHistoryContent();
+    }
+
+    function showAuthError(msg) {
+      const el = document.getElementById('authError');
+      el.textContent = msg || '';
+      el.style.display = msg ? 'block' : 'none';
+    }
+
+    function setAuthMode(mode) {
+      authMode = mode;
+      const reg = mode === 'register';
+      document.getElementById('authTitle').textContent = reg ? 'إنشاء حساب جديد' : 'تسجيل الدخول';
+      document.getElementById('authPass2Box').style.display = reg ? 'block' : 'none';
+      document.getElementById('authSubmitBtn').textContent = reg ? 'إنشاء الحساب' : 'دخول';
+      document.getElementById('authSwitchLink').textContent = reg ? 'لديك حساب؟ سجّل دخولك' : 'ليس لديك حساب؟ أنشئ حساباً جديداً';
+      document.getElementById('authPassInput').autocomplete = reg ? 'new-password' : 'current-password';
+      showAuthError('');
+    }
+    function authToggleMode() { setAuthMode(authMode === 'login' ? 'register' : 'login'); }
+
+    function openAuthModal() {
+      setAuthMode('login');
+      document.getElementById('authPassInput').value = '';
+      document.getElementById('authPass2Input').value = '';
+      document.getElementById('authModal').classList.add('open');
+    }
+
+    const AUTH_ERRORS = {
+      'auth/email-already-in-use': 'هذا الرقم مسجّل مسبقاً. سجّل دخولك بدلاً من إنشاء حساب.',
+      'auth/invalid-credential': 'الرقم أو كلمة المرور غير صحيحة.',
+      'auth/wrong-password': 'الرقم أو كلمة المرور غير صحيحة.',
+      'auth/user-not-found': 'لا يوجد حساب بهذا الرقم. أنشئ حساباً جديداً.',
+      'auth/weak-password': 'كلمة المرور ضعيفة. استخدم 6 خانات على الأقل.',
+      'auth/too-many-requests': 'محاولات كثيرة. انتظر قليلاً ثم أعد المحاولة.',
+      'auth/operation-not-allowed': 'تسجيل الدخول بالإيميل/كلمة المرور غير مفعّل في Firebase Console.',
+      'auth/unauthorized-domain': 'دومين الموقع غير مضاف في Authorized domains بـ Firebase.',
+      'auth/network-request-failed': 'تعذر الاتصال بالإنترنت.',
+      'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'مفتاح apiKey غير صحيح في الكود.'
+    };
+
+    async function authSubmit() {
+      showAuthError('');
+      if (!fbAuth) { showAuthError('لم يتم تحميل خدمة الدخول. أعد تحميل الصفحة.'); return; }
+      if (String(FIREBASE_WEB_CONFIG.apiKey).startsWith('PASTE')) { showAuthError('لم يتم ضبط apiKey في الكود بعد.'); return; }
+
+      const e164 = toE164(document.getElementById('authPhoneInput').value);
+      const pass = document.getElementById('authPassInput').value;
+      if (!e164) { showAuthError('أدخل رقم جوال سعودي صحيح مثل 05xxxxxxxx'); return; }
+      if (pass.length < 6) { showAuthError('كلمة المرور 6 خانات على الأقل.'); return; }
+      if (authMode === 'register' && pass !== document.getElementById('authPass2Input').value) {
+        showAuthError('كلمتا المرور غير متطابقتين.');
+        return;
+      }
+
+      const btn = document.getElementById('authSubmitBtn');
+      const label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'جاري المعالجة...';
+      try {
+        const email = phoneToEmail(e164);
+        if (authMode === 'register') await fbAuth.createUserWithEmailAndPassword(email, pass);
+        else await fbAuth.signInWithEmailAndPassword(email, pass);
+        closeModal('authModal');
+        showToast(authMode === 'register' ? 'تم إنشاء حسابك وتسجيل دخولك' : 'تم تسجيل الدخول بنجاح');
+      } catch (e) {
+        console.error('authSubmit', e);
+        showAuthError(AUTH_ERRORS[e.code] || `تعذرت العملية (${e.code || e.message})`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = label;
+      }
+    }
   </script>
 </body>
 </html>
