@@ -38,8 +38,8 @@
     }
     .brand-lockup { display: flex; align-items: center; gap: 18px; }
     .brand-logo-wrap {
-      width: 84px;
-      height: 84px;
+      width: 78px;
+      height: 78px;
       border-radius: 50%;
       overflow: hidden;
       border: 3px solid var(--gold);
@@ -49,14 +49,6 @@
       display: flex;
       align-items: center;
       justify-content: center;
-    }
-    .brand-logo {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      transform: scale(1.85);
-      transform-origin: center;
-      display: block;
     }
     .status-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .pill {
@@ -365,7 +357,7 @@
     <header class="hero-header">
       <div class="brand-lockup">
         <div class="brand-logo-wrap">
-          <img id="brandLogoImg" class="brand-logo" alt="شعار الرواق العنابي" />
+          <img src="logo.png" alt="الرواق العنابي" style="width:78px;height:78px;border-radius:50%;object-fit:cover;transform:scale(1.85);transform-origin:center;" />
         </div>
         <div>
           <h1 style="margin-bottom:4px;">الرواق العنابي — فرع الصفا</h1>
@@ -531,14 +523,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 
   <script>
-    const BRAND_LOGO_SRC = './logo.png';
-    (function applyBrandLogo() {
-      const img = document.getElementById('brandLogoImg');
-      if (!img) return;
-      img.removeAttribute('onerror');
-      img.src = BRAND_LOGO_SRC + '?v=' + Date.now();
-    })();
-
     const FIREBASE_DB_URL = 'https://alrewaq-alennaby-default-rtdb.asia-southeast1.firebasedatabase.app';
     const SHARED_STATE_KEY = 'ALREWAQ_STORE_V2_FULL_STATE_V6';
     const LEGACY_STATE_KEY = 'ALREWAQ_STORE_V2_FULL_STATE_V5';
