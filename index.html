@@ -36,16 +36,27 @@
       gap: 14px;
       box-shadow: 0 6px 20px rgba(78, 18, 23, 0.06);
     }
-    .brand-lockup { display: flex; align-items: center; gap: 14px; }
-    .brand-logo {
-      width: 68px;
-      height: 68px;
+    .brand-lockup { display: flex; align-items: center; gap: 18px; }
+    .brand-logo-wrap {
+      width: 84px;
+      height: 84px;
       border-radius: 50%;
-      object-fit: cover;
+      overflow: hidden;
       border: 3px solid var(--gold);
-      background: var(--maroon);
+      background: #6e1c22;
       flex-shrink: 0;
       box-shadow: 0 4px 12px rgba(110, 28, 34, 0.22);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .brand-logo {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scale(1.85);
+      transform-origin: center;
+      display: block;
     }
     .status-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .pill {
@@ -353,7 +364,9 @@
   <div class="container">
     <header class="hero-header">
       <div class="brand-lockup">
-        <img id="brandLogoImg" class="brand-logo" alt="شعار الرواق العنابي" />
+        <div class="brand-logo-wrap">
+          <img id="brandLogoImg" class="brand-logo" alt="شعار الرواق العنابي" />
+        </div>
         <div>
           <h1 style="margin-bottom:4px;">الرواق العنابي — فرع الصفا</h1>
           <div style="font-size:13px; color:var(--muted);">ورق عنب • ملفوف • منتو • فتة • سمبوسة وكبة • بوكسات المناسبات</div>
@@ -518,24 +531,12 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 
   <script>
-    // ضع هنا رابط الشعار أو ارفع صورة الشعار باسم logo.png بجانب الصفحة في GitHub
     const BRAND_LOGO_SRC = './logo.png';
     (function applyBrandLogo() {
       const img = document.getElementById('brandLogoImg');
       if (!img) return;
-      img.src = BRAND_LOGO_SRC;
-      img.onerror = function () {
-        if (img.dataset.fallbackApplied) return;
-        img.dataset.fallbackApplied = '1';
-        const svg = encodeURIComponent(
-          '<svg xmlns="http://www.w3.org/2000/svg" width="140" height="140" viewBox="0 0 140 140">' +
-          '<circle cx="70" cy="70" r="68" fill="#6e1c22"/>' +
-          '<text x="70" y="64" text-anchor="middle" fill="#fff7ec" font-size="22" font-family="Tahoma,Arial" font-weight="bold">الرواق</text>' +
-          '<text x="70" y="92" text-anchor="middle" fill="#f3d398" font-size="14" font-family="Tahoma,Arial">العنابي</text>' +
-          '</svg>'
-        );
-        img.src = 'data:image/svg+xml,' + svg;
-      };
+      img.removeAttribute('onerror');
+      img.src = BRAND_LOGO_SRC + '?v=' + Date.now();
     })();
 
     const FIREBASE_DB_URL = 'https://alrewaq-alennaby-default-rtdb.asia-southeast1.firebasedatabase.app';
