@@ -1655,5 +1655,58 @@ window.addEventListener('load', function () {
   };
 });
 </script>
+<script>
+window.addEventListener('load', function () {
+  var submitting = false, quick = false, failed = false;
+
+  // تحميل سريع لرقم الطلب فقط أثناء الإرسال
+  var _sync = window.syncFromFirebase;
+  window.syncFromFirebase = async function () {
+    if (quick) {
+      try {
+        var r = await fetch(FIREBASE_DB_URL + '/nextOrderSeq.json', { cache: 'no-store' });
+        var n = Number(await r.json());
+        if (n > 0) storeData.nextOrderSeq = n;
+      } catch (e) {}
+      return;
+    }
+    return _sync.apply(this, arguments);
+  };
+
+  // نراقب نجاح حفظ الطلب في Firebase
+  var _f = window.fetch;
+  window.fetch = function (url, opts) {
+    var p = _f.apply(this, arguments);
+    if (typeof url === 'string' && opts && opts.method === 'PUT' && /\/orders\/[^/?]+\.json/.test(url)) {
+      p.then(function (r) { if (!r.ok) failed = true; }, function () { failed = true; });
+    }
+    return p;
+  };
+
+  var _s = window.submitCustomerOrder;
+  window.submitCustomerOrder = async function () {
+    if (submitting) return;
+    submitting = true; quick = true; failed = false;
+    var b = document.getElementById('submitOrderBtn');
+    var label = b ? b.textContent : '';
+    var backup = JSON.stringify(cart);
+    if (b) { b.disabled = true; b.textContent = 'جاري الإرسال...'; }
+    try {
+      var r = await _s.apply(this, arguments);
+      if (failed) {
+        cart = JSON.parse(backup);
+        saveCart();
+        closeModal('phoneHistoryModal');
+        openCartModal();
+        showToast('تعذر إرسال الطلب، تأكد من الاتصال وأعد المحاولة');
+      }
+      return r;
+    } finally {
+      quick = false; submitting = false;
+      if (b) { b.textContent = label; b.disabled = false; }
+    }
+  };
+});
+</script>
 </body>
 </html>
