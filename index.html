@@ -2194,5 +2194,231 @@
     window.applyAuthUI = function () { _aui(); fillName(); };
   })();
   </script>
+
+  <style>
+    #trackBox { margin-bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
+    .track-card {
+      background: #231414;
+      border: 1px solid #c88a2b;
+      border-radius: 12px;
+      padding: 12px 14px;
+      cursor: pointer;
+      box-shadow: 0 0 12px rgba(200,138,43,.22);
+    }
+    .track-card.bad { border-color: #9c2b2b; box-shadow: none; }
+    .track-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .track-rail { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .track-pill {
+      text-align: center;
+      font-size: 11px;
+      font-weight: bold;
+      padding: 6px 4px;
+      border-radius: 8px;
+      background: #170d0d;
+      color: #9f8585;
+      border: 1px solid #3c2222;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .track-pill.done { background: #1e5631; color: #9ef0b8; border-color: #2e854b; }
+    .track-pill.cur { background: #c88a2b; color: #160e0e; border-color: #f6c36b; }
+    .modal-box.track-big { max-width: 720px; min-height: 72vh; display: flex; flex-direction: column; }
+    .track-step { display: flex; gap: 12px; align-items: flex-start; position: relative; padding-bottom: 20px; }
+    .track-step:last-child { padding-bottom: 0; }
+    .track-dot { width: 26px; height: 26px; border-radius: 50%; background: #3c2222; color: #160e0e; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: bold; flex-shrink: 0; z-index: 1; }
+    .track-step.done .track-dot { background: #2e854b; color: #fff; }
+    .track-step.cur .track-dot { background: #f6c36b; animation: tpulse 1.4s infinite; }
+    .track-step:not(:last-child)::before { content: ''; position: absolute; right: 12px; top: 26px; bottom: 0; width: 2px; background: #3c2222; }
+    .track-step.done:not(:last-child)::before { background: #2e854b; }
+    .track-step.pending { opacity: .5; }
+    @keyframes tpulse { 0% { box-shadow: 0 0 0 0 rgba(246,195,107,.6); } 70% { box-shadow: 0 0 0 9px rgba(246,195,107,0); } 100% { box-shadow: 0 0 0 0 rgba(246,195,107,0); } }
+  </style>
+  <script>
+  (function () {
+    var TKEY = 'ALREWAQ_TRACK_IDS', DKEY = 'ALREWAQ_TRACK_DISMISSED', SKEY = 'ALREWAQ_TRACK_LAST_ST';
+    var ACTIVE = ['NEW', 'PREPARING', 'READY', 'OUT'];
+    var openId = null, lastStatus = {};
+    try { lastStatus = JSON.parse(localStorage.getItem(SKEY) || '{}') || {}; } catch (e) {}
+
+    function ls(k) { try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch (e) { return []; } }
+    function sv(k, a) { try { localStorage.setItem(k, JSON.stringify(a)); } catch (e) {} }
+
+    document.querySelector('.hero-header').insertAdjacentHTML('afterend', '<div id="trackBox"></div>');
+    document.body.insertAdjacentHTML('beforeend',
+      '<div id="trackModal" class="modal-backdrop" onclick="backdropClose(event, \'trackModal\')"><div class="modal-box track-big">' +
+      '<div class="modal-header"><h3 id="trackTitle" style="margin:0;"></h3>' +
+      '<button type="button" class="btn-secondary" onclick="closeModal(\'trackModal\')">✕ إغلاق</button></div>' +
+      '<div id="trackBody" style="flex:1;"></div></div></div>');
+
+    function mine() {
+      var p = normalizePhone(loggedPhone);
+      if (!p) return [];
+      return (storeData.orders || []).filter(function (o) { return normalizePhone(o.phone || '') === p; });
+    }
+
+    function railOf(o) {
+      var d = o.type === 'DELIVERY';
+      return [
+        { key: 'NEW', label: 'بانتظار القبول' },
+        { key: 'PREPARING', label: 'قيد التحضير' },
+        { key: d ? 'OUT' : 'READY', label: d ? 'طلبك جايك بالطريق' : 'جاهز للاستلام' }
+      ];
+    }
+
+    function stepsOf(o) {
+      var d = o.type === 'DELIVERY';
+      return [
+        { t: 'تم إرسال الطلب', s: 'بانتظار قبول المطعم' },
+        { t: 'المطعم يجهّز طلبك', s: 'طلبك الآن في المطبخ' },
+        d ? { t: 'طلبك جايك بالطريق', s: 'مع المندوب متجه إليك' } : { t: 'الطلب جاهز للاستلام', s: 'تقدر تستلمه من الفرع' },
+        { t: d ? 'تم توصيل الطلب' : 'تم استلام الطلب', s: 'بالعافية 🤍' }
+      ];
+    }
+
+    function idxOf(st) { return st === 'NEW' ? 0 : st === 'PREPARING' ? 1 : (st === 'READY' || st === 'OUT') ? 2 : st === 'DONE' ? 3 : 0; }
+    function lineOf(o) {
+      var m = {
+        NEW: 'بانتظار القبول — تم إرسال طلبك',
+        PREPARING: 'قيد التحضير — المطعم يجهّز طلبك',
+        OUT: 'طلبك جايك بالطريق مع المندوب',
+        READY: 'طلبك جاهز للاستلام من الفرع',
+        DONE: 'تم التسليم — انتقل إلى سجل الطلبات',
+        REJECTED: 'عذراً، المطعم لم يستطع قبول الطلب'
+      };
+      return m[o.status] || o.status;
+    }
+
+    function moveDoneToHistory(list) {
+      var dis = ls(DKEY), moved = false, movedId = null;
+      list.forEach(function (o) {
+        var id = String(o.id);
+        if (o.status === 'DONE' && dis.indexOf(id) < 0) {
+          dis.push(id);
+          moved = true;
+          movedId = id;
+        }
+      });
+      if (moved) {
+        sv(DKEY, dis);
+        showToast('تم استلام الطلب #' + movedId + ' — تم نقله إلى سجل الطلبات');
+        if (String(openId) === String(movedId) && document.getElementById('trackModal').classList.contains('open')) {
+          closeModal('trackModal');
+          if (typeof openPhoneHistoryModal === 'function') openPhoneHistoryModal();
+        }
+      }
+    }
+
+    function visible() {
+      var tracked = ls(TKEY), dis = ls(DKEY), changed = false;
+      var allMine = mine();
+      moveDoneToHistory(allMine);
+      dis = ls(DKEY);
+      var list = allMine.filter(function (o) {
+        var id = String(o.id);
+        if (ACTIVE.indexOf(o.status) > -1) {
+          if (tracked.indexOf(id) < 0) { tracked.push(id); changed = true; }
+          return true;
+        }
+        return o.status === 'REJECTED' && tracked.indexOf(id) > -1 && dis.indexOf(id) < 0;
+      });
+      if (changed) sv(TKEY, tracked);
+      return list.sort(function (a, b) { return Number(b.id) - Number(a.id); }).slice(0, 3);
+    }
+
+    function render() {
+      var box = document.getElementById('trackBox');
+      if (!box) return;
+      var list = visible();
+      box.innerHTML = list.map(function (o) {
+        var bad = o.status === 'REJECTED', i = idxOf(o.status);
+        var railHtml = bad ? '' : '<div class="track-rail">' + railOf(o).map(function (st, n) {
+          var cls = n < i ? 'done' : (n === i ? 'cur' : '');
+          return '<div class="track-pill ' + cls + '">' + (n < i ? '✓ ' : '') + st.label + '</div>';
+        }).join('') + '</div>';
+        return '<div class="track-card ' + (bad ? 'bad' : '') + '" onclick="openTrack(\'' + escapeHtml(o.id) + '\')">' +
+          '<div class="track-head">' +
+          '<div><strong style="color:#f6c36b;">تتبع الطلب #' + escapeHtml(o.id) + '</strong>' +
+          '<span style="font-size:12px; color:#cbb4b4; margin-right:8px;">' + escapeHtml(lineOf(o)) + '</span></div>' +
+          '<span style="font-size:12px; color:#f6c36b; font-weight:bold;">التفاصيل ‹</span></div>' + railHtml + '</div>';
+      }).join('');
+
+      list.forEach(function (o) {
+        if (lastStatus[o.id] && lastStatus[o.id] !== o.status) showToast('طلبك #' + o.id + ': ' + lineOf(o));
+        lastStatus[o.id] = o.status;
+      });
+      sv(SKEY, lastStatus);
+      if (document.getElementById('trackModal').classList.contains('open')) renderModal();
+    }
+
+    function renderModal() {
+      var o = mine().filter(function (x) { return String(x.id) === String(openId); })[0];
+      if (!o) { closeModal('trackModal'); return; }
+      var phone = (storeData.settings && storeData.settings.phone) || '0563040470';
+      var eta = o.type === 'DELIVERY' ? storeData.settings.deliveryDuration : storeData.settings.pickupDuration;
+      document.getElementById('trackTitle').textContent = 'تفاصيل وتتبع الطلب #' + o.id;
+
+      var html = '';
+      if (o.status === 'REJECTED') {
+        html += '<div style="background:#3a1414; border:1px solid #9c2b2b; border-radius:10px; padding:12px; color:#ffb3b3; font-weight:bold; margin-bottom:14px;">' + escapeHtml(lineOf(o)) + '. تواصل مع المطعم لمعرفة السبب.</div>';
+      } else {
+        var i = idxOf(o.status), done = o.status === 'DONE';
+        html += '<div style="font-weight:bold; color:#f6c36b; margin-bottom:4px; font-size:15px;">' + escapeHtml(lineOf(o)) + '</div>';
+        if (!done && eta) html += '<div style="font-size:12px; color:#cbb4b4; margin-bottom:14px;">الوقت المتوقع: ' + escapeHtml(eta) + '</div>';
+        html += stepsOf(o).map(function (s, n) {
+          var cls = (done || n < i) ? 'done' : (n === i ? 'cur' : 'pending');
+          return '<div class="track-step ' + cls + '"><div class="track-dot">' + (cls === 'done' ? '✓' : (n + 1)) + '</div>' +
+            '<div><strong>' + s.t + '</strong><div style="font-size:12px; color:#cbb4b4;">' + s.s + '</div></div></div>';
+        }).join('');
+      }
+
+      html += '<div class="summary-box" style="margin-top:16px;">' +
+        '<div style="font-weight:bold; color:#f6c36b; margin-bottom:8px;">تفاصيل الطلب</div>' +
+        '<div style="font-size:12px; color:#cbb4b4; margin-bottom:6px;">النوع: ' + (o.type === 'DELIVERY' ? 'توصيل' : 'استلام من الفرع') + (o.district ? ' • ' + escapeHtml(o.district) : '') + (o.createdAt ? ' • ' + escapeHtml(o.createdAt) : '') + '</div>' +
+        (o.houseDetails ? '<div style="font-size:12px; color:#e5d4d4; margin-bottom:6px;">العنوان/التفاصيل: ' + escapeHtml(o.houseDetails) + '</div>' : '') +
+        (o.mapLink ? '<div style="margin-bottom:8px;"><a href="' + escapeHtml(o.mapLink) + '" target="_blank" style="color:#f6c36b; font-size:12px; font-weight:bold;">فتح موقع التوصيل على الخريطة ↗</a></div>' : '') +
+        '<div style="white-space:pre-line; background:#140b0b; padding:10px; border-radius:8px; margin-bottom:10px;">' + escapeHtml(o.itemsSummary) + '</div>' +
+        '<div class="summary-line"><span>الإجمالي:</span><strong style="color:#f6c36b;">' + Number(o.total) + ' ر.س</strong></div></div>';
+
+      html += '<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">' +
+        '<a href="tel:' + escapeHtml(phone) + '" class="btn-secondary" style="flex:1; text-align:center; text-decoration:none; border-radius:8px;">📞 اتصال بالمطعم</a>' +
+        '<button type="button" class="btn-secondary" style="flex:1;" onclick="closeModal(\'trackModal\'); openPhoneHistoryModal();">سجل الطلبات</button>';
+      if (o.status === 'REJECTED') {
+        html += '<button type="button" class="btn-primary" style="flex:1;" onclick="dismissTrack(\'' + escapeHtml(o.id) + '\')">إخفاء التتبع</button>';
+      }
+      html += '</div>';
+      document.getElementById('trackBody').innerHTML = html;
+    }
+
+    window.openTrack = function (id) { openId = String(id); renderModal(); document.getElementById('trackModal').classList.add('open'); };
+    window.dismissTrack = function (id) {
+      var d = ls(DKEY); if (d.indexOf(String(id)) < 0) d.push(String(id)); sv(DKEY, d);
+      closeModal('trackModal'); render();
+    };
+
+    var _sub = window.submitCustomerOrder;
+    window.submitCustomerOrder = async function () {
+      var before = (storeData.orders || []).map(function (o) { return String(o.id); });
+      var r = await _sub();
+      var p = normalizePhone(loggedPhone);
+      var added = (storeData.orders || []).filter(function (o) {
+        return before.indexOf(String(o.id)) < 0 && normalizePhone(o.phone || '') === p;
+      }).sort(function (a, b) { return Number(b.id) - Number(a.id); })[0];
+      if (added) {
+        var t = ls(TKEY); if (t.indexOf(String(added.id)) < 0) t.push(String(added.id)); sv(TKEY, t);
+        closeModal('phoneHistoryModal');
+        render();
+        openTrack(added.id);
+      }
+      return r;
+    };
+
+    var _snap = window.applyStoreSnapshot;
+    window.applyStoreSnapshot = function (p) { _snap(p); render(); };
+    var _aui = window.applyAuthUI;
+    window.applyAuthUI = function () { _aui(); render(); };
+    render();
+  })();
+  </script>
 </body>
 </html>
