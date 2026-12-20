@@ -4,6 +4,59 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الرواق العنابي — اطلب الآن (فرع الصفا)</title>
+<script>
+window.addEventListener('load', function () {
+  function tidy(t) {
+    return String(t || '').replace(/\(.*?\)/g, '').replace(/^\s*(اختيار|اختر)\s+/, '').trim();
+  }
+  function optsOf() {
+    var out = [];
+    if (!currentProduct) return out;
+    toArr(currentProduct.optionGroups).forEach(function (g, gi) {
+      var ch = toArr(g.choices);
+      var picked = (modalSelections[gi] || []).map(function (i) {
+        var c = ch[i];
+        return c ? (typeof c === 'string' ? c : c.label) : '';
+      }).filter(Boolean);
+      if (picked.length) out.push({ g: tidy(g.title) || 'خيار', v: picked.join('، ') });
+    });
+    return out;
+  }
+
+  var _c = window.confirmAddToCart;
+  window.confirmAddToCart = function () {
+    var n = cart.length;
+    var r = _c.apply(this, arguments);
+    if (cart.length > n) { cart[cart.length - 1].opts = optsOf(); saveCart(); }
+    return r;
+  };
+
+  function kitchenText() {
+    return cart.map(function (c) {
+      var L = ['▪ ' + c.qty + 'x ' + c.name];
+      if (c.opts && c.opts.length) {
+        c.opts.forEach(function (o) { L.push('- ' + o.g + ': ' + o.v); });
+      } else if (c.optionsText) {
+        c.optionsText.split('•').forEach(function (p) { p = p.trim(); if (p) L.push('- ' + p); });
+      }
+      if (c.note) L.push('★ ملاحظة: ' + c.note);
+      return L.join('\n');
+    }).join('\n');
+  }
+
+  var _f = window.fetch;
+  window.fetch = function (url, opts) {
+    try {
+      if (typeof url === 'string' && opts && opts.method === 'PUT' && /\/orders\/[^/?]+\.json/.test(url) && opts.body) {
+        var o = JSON.parse(opts.body);
+        o.kitchen = kitchenText();
+        opts = Object.assign({}, opts, { body: JSON.stringify(o) });
+      }
+    } catch (e) {}
+    return _f.call(this, url, opts);
+  };
+});
+</script>
   <style>
     :root {
       --bg: #f8f6f6;
