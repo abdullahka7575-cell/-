@@ -357,7 +357,7 @@
     <header class="hero-header">
       <div class="brand-lockup">
         <div class="brand-logo-wrap">
-          <img src="logo.png" alt="الرواق العنابي" style="width:78px;height:78px;border-radius:50%;object-fit:cover;transform:scale(1.85);transform-origin:center;" />
+          <img src="logo.png" alt="الرواق العنابي" style="width:78px;height:78px;border-radius:50%;object-fit:cover;" />
         </div>
         <div>
           <h1 style="margin-bottom:4px;">الرواق العنابي — فرع الصفا</h1>
@@ -1566,6 +1566,23 @@
     var _aui = window.applyAuthUI; window.applyAuthUI = function () { _aui(); render(); };
     render();
   })();
+  </script>
+  <script>
+  function fixLogo() {
+    var h = document.querySelector('.hero-header') || document.querySelector('header');
+    if (!h) return;
+    var im = h.querySelector('img');
+    if (!im) return;
+    var box = im.parentElement !== h ? im.parentElement : null;
+    var S = '96px';
+    function set(el, css) {
+      Object.keys(css).forEach(function (k) { el.style.setProperty(k, css[k], 'important'); });
+    }
+    set(im, { width: S, height: S, 'max-width': 'none', 'object-fit': 'contain', 'object-position': 'center', transform: 'none', padding: '0', margin: '0', 'border-radius': '50%', display: 'block', flex: '0 0 auto' });
+    if (box) set(box, { width: S, height: S, padding: '0', overflow: 'visible', display: 'block', 'border-radius': '50%' });
+  }
+  document.addEventListener('DOMContentLoaded', fixLogo);
+  window.addEventListener('load', function () { fixLogo(); setTimeout(fixLogo, 800); });
   </script>
 </body>
 </html>
