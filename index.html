@@ -2015,5 +2015,184 @@
       }
     }
   </script>
+
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <style>
+    #deliveryMap { height: 300px; border-radius: 10px; border: 1px solid #5c3535; margin-top: 12px; position: relative; z-index: 1; }
+    .leaflet-container { font-family: Tahoma, Arial, sans-serif; }
+  </style>
+  <script>
+  (function () {
+    var deliveryLoc = null, deliveryKm = 0, deliveryFee = 0, deliveryOk = false, deliveryBusy = false;
+    var deliveryMsg = '', calcSeq = 0, map = null, marker = null, circle = null, lastCfg = '';
+
+    function cfg() {
+      var d = Object.assign({ perKm: 2, minFee: 10, maxKm: 30, minOrder: 30, lat: 21.5833, lng: 39.2083 },
+        (storeData && storeData.delivery) || {});
+      Object.keys(d).forEach(function (k) { d[k] = Number(d[k]); });
+      return d;
+    }
+
+    function hav(a, b, c, d) {
+      var R = 6371, r = Math.PI / 180, x = (c - a) * r, y = (d - b) * r;
+      var s = Math.sin(x / 2) * Math.sin(x / 2) + Math.cos(a * r) * Math.cos(c * r) * Math.sin(y / 2) * Math.sin(y / 2);
+      return 2 * R * Math.asin(Math.sqrt(s));
+    }
+
+    window.getActiveDistrictObj = function () {
+      return { name: deliveryOk ? ('توصيل ' + deliveryKm + ' كم') : 'حدد موقعك', fee: deliveryFee, minOrder: cfg().minOrder, enabled: deliveryOk };
+    };
+    window.populateDistrictSelects = function () {};
+
+    window.updateZoneBanner = function () {
+      var el = document.getElementById('quickZoneBanner');
+      if (!el) return;
+      var c = cfg(), neutral = deliveryBusy || !deliveryLoc;
+      el.style.borderColor = deliveryOk ? '#2e854b' : (neutral ? '#593535' : '#9c2b2b');
+      el.style.color = deliveryOk ? '#9ef0b8' : (neutral ? '#f6c36b' : '#ffb3b3');
+      el.textContent = deliveryOk
+        ? 'المسافة: ' + deliveryKm + ' كم | سعر التوصيل: ' + deliveryFee + ' ر.س | الحد الأدنى للطلب: ' + c.minOrder + ' ر.س'
+        : (deliveryLoc ? deliveryMsg : 'حرّك الدبوس أو اضغط على الخريطة لتحديد موقعك (التوصيل ضمن ' + c.maxKm + ' كم من الفرع).');
+    };
+
+    async function setPoint(lat, lng) {
+      deliveryLoc = { lat: lat, lng: lng };
+      var my = ++calcSeq;
+      deliveryOk = false; deliveryBusy = true; deliveryMsg = 'جاري حساب المسافة...';
+      if (map) {
+        if (marker) marker.setLatLng([lat, lng]);
+        else {
+          marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+          marker.on('dragend', function () { var p = marker.getLatLng(); setPoint(p.lat, p.lng); });
+        }
+      }
+      var link = 'https://maps.google.com/?q=' + lat.toFixed(6) + ',' + lng.toFixed(6);
+      ['quickMapLink', 'checkoutMapLink'].forEach(function (id) { var e = document.getElementById(id); if (e) e.value = link; });
+      updateZoneBanner();
+
+      var c = cfg(), km = null;
+      try {
+        var r = await fetch('https://router.project-osrm.org/route/v1/driving/' + c.lng + ',' + c.lat + ';' + lng + ',' + lat + '?overview=false');
+        var j = await r.json();
+        if (j && j.routes && j.routes[0]) km = j.routes[0].distance / 1000;
+      } catch (e) {}
+      if (my !== calcSeq) return;
+      if (km === null) km = hav(c.lat, c.lng, lat, lng);
+
+      deliveryBusy = false;
+      var kr = Math.ceil(Number(km.toFixed(3)));
+      deliveryKm = kr;
+      if (km > c.maxKm) {
+        deliveryOk = false; deliveryFee = 0;
+        deliveryMsg = 'الموقع خارج نطاق التوصيل (الحد ' + c.maxKm + ' كم، وموقعك يبعد ' + kr + ' كم).';
+      } else {
+        deliveryOk = true; deliveryFee = Math.max(c.minFee, kr * c.perKm); deliveryMsg = '';
+      }
+      updateZoneBanner();
+      if (document.getElementById('cartModal').classList.contains('open')) renderCartSummary();
+    }
+
+    function syncCfg() {
+      var c = cfg(), key = JSON.stringify(c);
+      if (key === lastCfg) return;
+      lastCfg = key;
+      if (map) {
+        if (circle) map.removeLayer(circle);
+        circle = L.circle([c.lat, c.lng], { radius: c.maxKm * 1000, color: '#f6c36b', weight: 1, fillOpacity: 0.05 }).addTo(map);
+      }
+      if (deliveryLoc) setPoint(deliveryLoc.lat, deliveryLoc.lng); else updateZoneBanner();
+    }
+
+    var _snap = window.applyStoreSnapshot;
+    window.applyStoreSnapshot = function (p) { _snap(p); syncCfg(); };
+
+    var _mode = window.setOrderMode;
+    window.setOrderMode = function (m) { _mode(m); if (map) setTimeout(function () { map.invalidateSize(); }, 60); };
+
+    var _rcs = window.renderCartSummary;
+    window.renderCartSummary = function () {
+      _rcs();
+      if (orderMode === 'DELIVERY' && !deliveryOk) {
+        var w = document.getElementById('minOrderWarning');
+        w.style.display = 'block';
+        w.textContent = deliveryMsg || 'حدد موقع التوصيل على الخريطة.';
+        document.getElementById('submitOrderBtn').disabled = true;
+      }
+    };
+
+    var _sub = window.submitCustomerOrder;
+    window.submitCustomerOrder = function () {
+      if (orderMode === 'DELIVERY' && !deliveryOk) { showToast(deliveryMsg || 'حدد موقع التوصيل على الخريطة'); return; }
+      return _sub();
+    };
+
+    function init() {
+      ['quickDistrictSelect', 'modalDistrictSelect', 'quickMapLink', 'checkoutMapLink'].forEach(function (id) {
+        var e = document.getElementById(id);
+        if (!e) return;
+        e.style.display = 'none';
+        var p = e.previousElementSibling;
+        if (p && p.tagName === 'LABEL') p.style.display = 'none';
+        if (id.indexOf('quick') === 0 && e.parentElement) e.parentElement.style.display = 'none';
+      });
+
+      document.getElementById('quickZoneBanner').insertAdjacentHTML('beforebegin',
+        '<div style="margin-top:10px"><button type="button" class="btn-secondary" id="gpsBtn">📍 حدد موقعي الحالي</button></div><div id="deliveryMap"></div>');
+
+      if (typeof L !== 'undefined') {
+        var c = cfg();
+        map = L.map('deliveryMap').setView([c.lat, c.lng], 12);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+        L.circleMarker([c.lat, c.lng], { radius: 7, color: '#f6c36b', fillOpacity: 1 }).addTo(map).bindTooltip('الفرع');
+        map.on('click', function (e) { setPoint(e.latlng.lat, e.latlng.lng); });
+        document.getElementById('gpsBtn').onclick = function () {
+          if (!navigator.geolocation) { showToast('المتصفح لا يدعم تحديد الموقع'); return; }
+          navigator.geolocation.getCurrentPosition(function (pos) {
+            map.setView([pos.coords.latitude, pos.coords.longitude], 15);
+            setPoint(pos.coords.latitude, pos.coords.longitude);
+          }, function () { showToast('تعذر تحديد موقعك، اضغط على الخريطة يدوياً'); }, { enableHighAccuracy: true, timeout: 10000 });
+        };
+      }
+      syncCfg();
+    }
+    init();
+
+    // إنشاء الحساب: الاسم الأول والأخير
+    var ph = document.getElementById('authPhoneInput');
+    if (ph && ph.previousElementSibling) {
+      ph.previousElementSibling.insertAdjacentHTML('beforebegin',
+        '<div id="authNamesBox" style="display:none"><label class="field-label">الاسم الأول</label><input id="authFirstName" type="text" autocomplete="given-name" />' +
+        '<label class="field-label">الاسم الأخير</label><input id="authLastName" type="text" autocomplete="family-name" /></div>');
+    }
+    var _sam = window.setAuthMode;
+    window.setAuthMode = function (m) {
+      _sam(m);
+      var b = document.getElementById('authNamesBox');
+      if (b) b.style.display = m === 'register' ? 'block' : 'none';
+    };
+
+    function fillName() {
+      var u = fbAuth && fbAuth.currentUser, e = document.getElementById('checkoutCustomerName');
+      if (u && u.displayName && e && !e.value) e.value = u.displayName;
+    }
+    var _as = window.authSubmit;
+    window.authSubmit = async function () {
+      var reg = authMode === 'register', f = '', l = '';
+      if (reg) {
+        f = document.getElementById('authFirstName').value.trim();
+        l = document.getElementById('authLastName').value.trim();
+        if (!f || !l) { showAuthError('الاسم الأول والاسم الأخير مطلوبان.'); return; }
+      }
+      await _as();
+      if (reg && fbAuth && fbAuth.currentUser) {
+        try { await fbAuth.currentUser.updateProfile({ displayName: f + ' ' + l }); } catch (e) {}
+        fillName();
+      }
+    };
+    var _aui = window.applyAuthUI;
+    window.applyAuthUI = function () { _aui(); fillName(); };
+  })();
+  </script>
 </body>
 </html>
