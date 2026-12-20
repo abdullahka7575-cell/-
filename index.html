@@ -1637,5 +1637,23 @@ window.addEventListener('load', function () {
   document.addEventListener('DOMContentLoaded', fixLogo);
   window.addEventListener('load', function () { fixLogo(); setTimeout(fixLogo, 800); });
   </script>
+<script>
+window.addEventListener('load', function () {
+  var _f = window.fetch;
+  window.fetch = function (url, opts) {
+    try {
+      if (typeof url === 'string' && opts && opts.method === 'PUT' && /\/orders\/[^/?]+\.json/.test(url) && opts.body) {
+        var o = JSON.parse(opts.body);
+        var sub = cart.reduce(function (s, c) { return s + c.qty * c.unitPrice; }, 0);
+        o.ts = Date.now();
+        o.subtotal = sub;
+        o.deliveryFee = o.type === 'DELIVERY' ? Math.max(0, Number(o.total) - sub) : 0;
+        opts = Object.assign({}, opts, { body: JSON.stringify(o) });
+      }
+    } catch (e) {}
+    return _f.call(this, url, opts);
+  };
+});
+</script>
 </body>
 </html>
