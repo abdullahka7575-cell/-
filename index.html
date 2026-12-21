@@ -847,7 +847,6 @@
       } catch (e) { return null; }
     }
 
-    // تعديل العميل: جلب طلبات العميل فقط عبر orderBy="uid"
     async function fetchMyOrdersFromFirebase() {
       if (!currentUser || !currentUser.uid) return;
       try {
@@ -1446,309 +1445,228 @@
     function setAuthMode(mode) {
       authMode = mode; const reg = mode === 'register';
       document.getElementById('authTitle').textContent = reg ? 'إنشاء حساب جديد' : 'تسجيل الدخول';
-      document.getElementById('authNamesBox').style.display = reg ? 'block' : 'none';
-      document.getElementById('authPass2Box').style.display = reg ? 'block' : 'none';
+      document.getElementById('authNameRow').style.display = reg ? 'block' : 'none';
+      document.getElementById('authPass2Row').style.display = reg ? 'block' : 'none';
       document.getElementById('authSubmitBtn').textContent = reg ? 'إنشاء الحساب' : 'دخول';
-      document.getElementById('authSwitchLink').textContent = reg ? 'لديك حساب؟ سجّل دخولك' : 'ليس لديك حساب؟ أنشئ حساباً جديداً';
-      document.getElementById('authPassInput').autocomplete = reg ? 'new-password' : 'current-password';
+      document.getElementById('authSwitchBtn').textContent = reg ? 'عندي حساب، تسجيل دخول' : 'مستخدم جديد؟ إنشاء حساب';
       showAuthError('');
     }
-    function authToggleMode() { setAuthMode(authMode === 'login' ? 'register' : 'login'); }
-    function openAuthModal() { setAuthMode('login'); document.getElementById('authPassInput').value = ''; document.getElementById('authPass2Input').value = ''; document.getElementById('authModal').classList.add('open'); }
 
-    const AUTH_ERRORS = {
-      'auth/email-already-in-use': 'هذا الرقم مسجّل مسبقاً. سجّل دخولك بدلاً من إنشاء حساب.',
-      'auth/invalid-credential': 'الرقم أو كلمة المرور غير صحيحة.',
-      'auth/wrong-password': 'الرقم أو كلمة المرور غير صحيحة.',
-      'auth/user-not-found': 'لا يوجد حساب بهذا الرقم. أنشئ حساباً جديداً.',
-      'auth/weak-password': 'كلمة المرور ضعيفة. استخدم 6 خانات على الأقل.',
-      'auth/too-many-requests': 'محاولات كثيرة. انتظر قليلاً ثم أعد المحاولة.',
-      'auth/operation-not-allowed': 'تسجيل الدخول بالإيميل/كلمة المرور غير مفعّل في Firebase Console.',
-      'auth/unauthorized-domain': 'دومين الموقع غير مضاف في Authorized domains بـ Firebase.',
-      'auth/network-request-failed': 'تعذر الاتصال بالإنترنت.'
-    };
+    function openAuthModal(mode) {
+      const pre = document.getElementById('quickPhone').value || document.getElementById('checkoutCustomerPhone').value || loggedPhone || '';
+      if (pre) document.getElementById('authPhone').value = pre;
+      setAuthMode(mode || 'login');
+      document.getElementById('authModal').classList.add('open');
+      setTimeout(() => document.getElementById('authPhone').focus(), 50);
+    }
 
-    async function authSubmit() {
-      showAuthError('');
-      if (!fbAuth) { showAuthError('لم يتم تحميل خدمة الدخول. أعد تحميل الصفحة.'); return; }
-      const reg = authMode === 'register';
-      let firstName = '', lastName = '';
-      if (reg) {
-        firstName = document.getElementById('authFirstName').value.trim();
-        lastName = document.getElementById('authLastName').value.trim();
-        if (!firstName || !lastName) { showAuthError('الاسم الأول والاسم الأخير مطلوبان.'); return; }
-      }
-      const e164 = toE164(document.getElementById('authPhoneInput').value), pass = document.getElementById('authPassInput').value;
-      if (!e164) { showAuthError('أدخل رقم جوال سعودي صحيح مثل 05xxxxxxxx'); return; }
-      if (pass.length < 6) { showAuthError('كلمة المرور 6 خانات على الأقل.'); return; }
-      if (reg && pass !== document.getElementById('authPass2Input').value) { showAuthError('كلمتا المرور غير متطابقتين.'); return; }
-
-      const btn = document.getElementById('authSubmitBtn'), label = btn.textContent;
-      btn.disabled = true; btn.textContent = 'جاري المعالجة...';
+    async function submitAuthForm(ev) {
+      ev.preventDefault(); showAuthError('');
+      const e164 = toE164(document.getElementById('authPhone').value);
+      if (!e164) return showAuthError('أدخل رقم جوال سعودي صحيح (مثال: 05xxxxxxxx)');
+      const pass = document.getElementById('authPass').value;
+      if (pass.length < 6) return showAuthError('كلمة المرور 6 أحرف أو أرقام على الأقل');
+      const email = phoneToEmail(e164), btn = document.getElementById('authSubmitBtn');
+      btn.disabled = true;
       try {
-        const email = phoneToEmail(e164);
-        if (reg) {
-          await fbAuth.createUserWithEmailAndPassword(email, pass);
-          if (fbAuth.currentUser) { try { await fbAuth.currentUser.updateProfile({ displayName: `${firstName} ${lastName}` }); } catch (e) {} }
-          fillAuthName();
+        if (authMode === 'register') {
+          const name = document.getElementById('authName').value.trim();
+          if (!name) return showAuthError('اكتب اسمك');
+          if (pass !== document.getElementById('authPass2').value) return showAuthError('كلمتا المرور غير متطابقتين');
+          const cred = await fbAuth.createUserWithEmailAndPassword(email, pass);
+          await cred.user.updateProfile({ displayName: name });
         } else {
           await fbAuth.signInWithEmailAndPassword(email, pass);
         }
-        closeModal('authModal');
-        showToast(reg ? 'تم إنشاء حسابك وتسجيل دخولك' : 'تم تسجيل الدخول بنجاح');
-      } catch (e) { showAuthError(AUTH_ERRORS[e.code] || `تعذرت العملية (${e.code || e.message})`); }
-      finally { btn.disabled = false; btn.textContent = label; }
+        closeModal('authModal'); showToast('تم تسجيل الدخول ✓');
+      } catch (e) {
+        const c = e && e.code || '';
+        const m = c === 'auth/email-already-in-use' ? 'هذا الرقم مسجل مسبقاً، اختر تسجيل دخول'
+          : (c === 'auth/wrong-password' || c === 'auth/user-not-found' || c === 'auth/invalid-credential') ? 'رقم الجوال أو كلمة المرور غير صحيحة'
+          : (e && e.message) || 'تعذر إتمام العملية';
+        showAuthError(m);
+      } finally { btn.disabled = false; }
     }
 
-    // الخريطة والتوصيل بالكيلومتر
-    (function initDeliveryMapModule() {
-      let deliveryLoc = null, deliveryKm = 0, deliveryFee = 0, deliveryOk = false, deliveryBusy = false;
-      let deliveryMsg = '', calcSeq = 0, map = null, marker = null, circle = null, lastCfg = '';
-
-      function cfg() {
-        const d = Object.assign({ perKm: 2, minFee: 10, maxKm: 30, minOrder: 30, lat: 21.5833, lng: 39.2083 }, (storeData && storeData.delivery) || {});
-        Object.keys(d).forEach(k => { d[k] = Number(d[k]); });
-        return d;
-      }
-      function hav(a, b, c, d) {
-        const R = 6371, r = Math.PI / 180, x = (c - a) * r, y = (d - b) * r;
-        const s = Math.sin(x / 2) * Math.sin(x / 2) + Math.cos(a * r) * Math.cos(c * r) * Math.sin(y / 2) * Math.sin(y / 2);
-        return 2 * R * Math.asin(Math.sqrt(s));
-      }
-
-      window.isDeliveryMapReady = function () { return deliveryOk; };
-      window.getDeliveryMapMsg = function () { return deliveryMsg || 'حدد موقع التوصيل على الخريطة.'; };
-      window.onDeliveryMapResize = function () { if (map) setTimeout(() => map.invalidateSize(), 60); };
-
-      const _getDistrict = window.getActiveDistrictObj;
-      window.getActiveDistrictObj = function () {
-        if (orderMode === 'DELIVERY') return { name: deliveryOk ? `توصيل ${deliveryKm} كم` : 'حدد موقعك', fee: deliveryFee, minOrder: cfg().minOrder, enabled: deliveryOk };
-        return _getDistrict();
-      };
-
-      const _updateBanner = window.updateZoneBanner;
-      window.updateZoneBanner = function () {
-        if (orderMode !== 'DELIVERY') { _updateBanner(); return; }
-        const el = document.getElementById('quickZoneBanner'); if (!el) return;
-        const c = cfg(), neutral = deliveryBusy || !deliveryLoc;
-        el.style.borderColor = deliveryOk ? '#8bc9a2' : (neutral ? '#ebd09e' : '#e4b5b5');
-        el.style.background = deliveryOk ? '#f3fbf6' : (neutral ? '#fdf4e4' : '#fdeaea');
-        el.style.color = deliveryOk ? '#176637' : (neutral ? '#8c5c12' : '#9c2b2b');
-        el.textContent = deliveryOk
-          ? `المسافة: ${deliveryKm} كم | سعر التوصيل: ${deliveryFee} ر.س | الحد الأدنى للطلب: ${c.minOrder} ر.س`
-          : (deliveryLoc ? deliveryMsg : `حرّك الدبوس أو اضغط على الخريطة لتحديد موقعك (التوصيل ضمن ${c.maxKm} كم من الفرع).`);
-      };
-
-      async function setPoint(lat, lng) {
-        deliveryLoc = { lat, lng }; const my = ++calcSeq;
-        deliveryOk = false; deliveryBusy = true; deliveryMsg = 'جاري حساب المسافة...';
-        if (map) {
-          if (marker) marker.setLatLng([lat, lng]);
-          else { marker = L.marker([lat, lng], { draggable: true }).addTo(map); marker.on('dragend', () => { const p = marker.getLatLng(); setPoint(p.lat, p.lng); }); }
-        }
-        const link = `https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
-        syncCustomerFields('mapLink', link);
-        updateZoneBanner();
-
-        const c = cfg(); let km = null;
-        try { const r = await NATIVE_FETCH(`https://router.project-osrm.org/route/v1/driving/${c.lng},${c.lat};${lng},${lat}?overview=false`); const j = await r.json(); if (j && j.routes && j.routes[0]) km = j.routes[0].distance / 1000; } catch (e) {}
-        if (my !== calcSeq) return;
-        if (km === null) km = hav(c.lat, c.lng, lat, lng);
-
-        deliveryBusy = false; const kr = Math.ceil(Number(km.toFixed(3))); deliveryKm = kr;
-        if (km > c.maxKm) { deliveryOk = false; deliveryFee = 0; deliveryMsg = `الموقع خارج نطاق التوصيل (الحد ${c.maxKm} كم، وموقعك يبعد ${kr} كم).`; }
-        else { deliveryOk = true; deliveryFee = Math.max(c.minFee, kr * c.perKm); deliveryMsg = ''; }
-        updateZoneBanner();
-        if (document.getElementById('cartModal').classList.contains('open')) renderCartSummary();
-      }
-
-      window.onStoreMapCfgSync = function () {
-        const c = cfg(), key = JSON.stringify(c); if (key === lastCfg) return; lastCfg = key;
-        if (map) { if (circle) map.removeLayer(circle); circle = L.circle([c.lat, c.lng], { radius: c.maxKm * 1000, color: '#6e1c22', weight: 1.5, fillOpacity: 0.05 }).addTo(map); }
-        if (deliveryLoc) setPoint(deliveryLoc.lat, deliveryLoc.lng); else updateZoneBanner();
-      };
-
-      ['quickDistrictSelect', 'modalDistrictSelect', 'quickMapLink', 'checkoutMapLink'].forEach(id => {
-        const e = document.getElementById(id); if (!e) return; e.style.display = 'none';
-        const p = e.previousElementSibling; if (p && p.tagName === 'LABEL') p.style.display = 'none';
-        if (id.indexOf('quick') === 0 && e.parentElement) e.parentElement.style.display = 'none';
-      });
-      document.getElementById('quickZoneBanner').insertAdjacentHTML('beforebegin', '<div style="margin-top:10px"><button type="button" class="btn-secondary" id="gpsBtn">📍 حدد موقعي الحالي</button></div><div id="deliveryMap"></div>');
-      if (typeof L !== 'undefined') {
-        const c = cfg(); map = L.map('deliveryMap').setView([c.lat, c.lng], 12);
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
-        L.circleMarker([c.lat, c.lng], { radius: 7, color: '#6e1c22', fillOpacity: 1 }).addTo(map).bindTooltip('الفرع');
-        map.on('click', e => setPoint(e.latlng.lat, e.latlng.lng));
-        document.getElementById('gpsBtn').onclick = () => {
-          if (!navigator.geolocation) { showToast('المتصفح لا يدعم تحديد الموقع'); return; }
-          navigator.geolocation.getCurrentPosition(
-            pos => { map.setView([pos.coords.latitude, pos.coords.longitude], 15); setPoint(pos.coords.latitude, pos.coords.longitude); },
-            () => showToast('تعذر تحديد موقعك، اضغط على الخريطة يدوياً'),
-            { enableHighAccuracy: true, timeout: 10000 }
-          );
-        };
-      }
-      window.onStoreMapCfgSync();
-    })();
-
-    // التتبع المباشر للطلب
-    (function initOrderTrackerModule() {
-      const TKEY = 'ALREWAQ_TRACK_IDS', DKEY = 'ALREWAQ_TRACK_DISMISSED', SKEY = 'ALREWAQ_TRACK_LAST_ST';
-      const ACTIVE = ['NEW', 'PREPARING', 'READY', 'OUT'];
-      let openId = null, lastStatus = {};
-      try { lastStatus = JSON.parse(localStorage.getItem(SKEY) || '{}') || {}; } catch (e) {}
-
-      function ls(k) { try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch (e) { return []; } }
-      function sv(k, a) { try { localStorage.setItem(k, JSON.stringify(a)); } catch (e) {} }
-
-      document.querySelector('.hero-header').insertAdjacentHTML('afterend', '<div id="trackBox"></div>');
-      document.body.insertAdjacentHTML('beforeend',
-        '<div id="trackModal" class="modal-backdrop" onclick="backdropClose(event, \'trackModal\')"><div class="modal-box track-big">' +
-        '<div class="modal-header"><h3 id="trackTitle" style="margin:0;"></h3><button type="button" class="btn-secondary" onclick="closeModal(\'trackModal\')">✕ إغلاق</button></div>' +
-        '<div id="trackBody" style="flex:1;"></div></div></div>');
-
-      function mine() {
-        const p = normalizePhone(loggedPhone);
-        return (storeData.orders || []).filter(o => {
-          if (currentUser && o.uid && o.uid === currentUser.uid) return true;
-          return p && normalizePhone(o.phone || '') === p;
-        });
-      }
-      function railOf(o) { const d = o.type === 'DELIVERY'; return [{ key: 'NEW', label: 'بانتظار القبول' }, { key: 'PREPARING', label: 'قيد التحضير' }, { key: d ? 'OUT' : 'READY', label: d ? 'طلبك جايك بالطريق' : 'جاهز للاستلام' }]; }
-      function stepsOf(o) {
-        const d = o.type === 'DELIVERY';
-        return [
-          { t: 'تم إرسال الطلب', s: 'بانتظار قبول المطعم' },
-          { t: 'المطعم يجهّز طلبك', s: 'طلبك الآن في المطبخ' },
-          d ? { t: 'طلبك جايك بالطريق', s: 'مع المندوب متجه إليك' } : { t: 'الطلب جاهز للاستلام', s: 'تقدر تستلمه من الفرع' },
-          { t: d ? 'تم توصيل الطلب' : 'تم استلام الطلب', s: 'بالعافية 🤍' }
-        ];
-      }
-      function idxOf(st) { return st === 'NEW' ? 0 : st === 'PREPARING' ? 1 : (st === 'READY' || st === 'OUT') ? 2 : st === 'DONE' ? 3 : 0; }
-      function lineOf(o) {
-        return ({ NEW: 'بانتظار القبول — تم إرسال طلبك', PREPARING: 'قيد التحضير — المطعم يجهّز طلبك', OUT: 'طلبك جايك بالطريق مع المندوب', READY: 'طلبك جاهز للاستلام من الفرع', DONE: 'تم التسليم — انتقل إلى سجل الطلبات', REJECTED: 'عذراً، المطعم لم يستطع قبول الطلب' })[o.status] || o.status;
-      }
-
-      function moveDoneToHistory(list) {
-        const dis = ls(DKEY); let moved = false, movedId = null;
-        list.forEach(o => { const id = String(o.id); if (o.status === 'DONE' && dis.indexOf(id) < 0) { dis.push(id); moved = true; movedId = o.displayId || id; } });
-        if (moved) {
-          sv(DKEY, dis); showToast(`تم استلام الطلب #${movedId} — تم نقله إلى سجل الطلبات`);
-          if (String(openId) === String(movedId) && document.getElementById('trackModal').classList.contains('open')) { closeModal('trackModal'); openPhoneHistoryModal(); }
-        }
-      }
-
-      function visible() {
-        const tracked = ls(TKEY); let dis = ls(DKEY), changed = false; const allMine = mine();
-        moveDoneToHistory(allMine); dis = ls(DKEY);
-        const list = allMine.filter(o => { const id = String(o.id); if (ACTIVE.indexOf(o.status) > -1) { if (tracked.indexOf(id) < 0) { tracked.push(id); changed = true; } return true; } return o.status === 'REJECTED' && tracked.indexOf(id) > -1 && dis.indexOf(id) < 0; });
-        if (changed) sv(TKEY, tracked);
-        return list.sort((a, b) => orderSortVal(b) - orderSortVal(a)).slice(0, 3);
-      }
-
-      window.renderTracker = function () {
-        const box = document.getElementById('trackBox'); if (!box) return;
-        const list = visible();
-        box.innerHTML = list.map(o => {
-          const bad = o.status === 'REJECTED', i = idxOf(o.status), labelId = o.displayId || o.id;
-          const railHtml = bad ? '' : '<div class="track-rail">' + railOf(o).map((st, n) => `<div class="track-pill ${n < i ? 'done' : (n === i ? 'cur' : '')}">${n < i ? '✓ ' : ''}${st.label}</div>`).join('') + '</div>';
-          return `<div class="track-card ${bad ? 'bad' : ''}" onclick="openTrack('${escapeHtml(o.id)}')"><div class="track-head"><div><strong style="color:var(--maroon);">تتبع الطلب #${escapeHtml(labelId)}</strong><span style="font-size:12px; color:var(--muted); margin-right:8px;">${escapeHtml(lineOf(o))}</span></div><span style="font-size:12px; color:var(--maroon); font-weight:bold;">التفاصيل ‹</span></div>${railHtml}</div>`;
-        }).join('');
-        list.forEach(o => { const labelId = o.displayId || o.id; if (lastStatus[o.id] && lastStatus[o.id] !== o.status) showToast(`طلبك #${labelId}: ${lineOf(o)}`); lastStatus[o.id] = o.status; });
-        sv(SKEY, lastStatus);
-        if (document.getElementById('trackModal').classList.contains('open')) renderModal();
-      };
-
-      function renderModal() {
-        const o = mine().filter(x => String(x.id) === String(openId))[0];
-        if (!o) { closeModal('trackModal'); return; }
-        const phone = (storeData.settings && storeData.settings.phone) || '0563040470';
-        const eta = o.type === 'DELIVERY' ? storeData.settings.deliveryDuration : storeData.settings.pickupDuration;
-        const payTxt = getPaymentBadgeText(o);
-        const labelId = o.displayId || o.id;
-        document.getElementById('trackTitle').textContent = `تفاصيل وتتبع الطلب #${labelId}`;
-
-        let html = '';
-        if (o.status === 'REJECTED') html += `<div style="background:#fdeaea; border:1px solid #e4b5b5; border-radius:10px; padding:12px; color:#9c2b2b; font-weight:bold; margin-bottom:14px;">${escapeHtml(lineOf(o))}. تواصل مع المطعم لمعرفة السبب.</div>`;
-        else {
-          const i = idxOf(o.status), done = o.status === 'DONE';
-          html += `<div style="font-weight:bold; color:var(--maroon); margin-bottom:4px; font-size:15px;">${escapeHtml(lineOf(o))}</div>`;
-          if (!done && eta) html += `<div style="font-size:12px; color:var(--muted); margin-bottom:14px;">الوقت المتوقع: ${escapeHtml(eta)}</div>`;
-          html += stepsOf(o).map((s, n) => { const cls = (done || n < i) ? 'done' : (n === i ? 'cur' : 'pending'); return `<div class="track-step ${cls}"><div class="track-dot">${cls === 'done' ? '✓' : (n + 1)}</div><div><strong>${s.t}</strong><div style="font-size:12px; color:var(--muted);">${s.s}</div></div></div>`; }).join('');
-        }
-        html += `<div class="summary-box" style="margin-top:16px;"><div style="font-weight:bold; color:var(--maroon); margin-bottom:8px;">تفاصيل الطلب</div>` +
-          `<div style="font-size:12px; color:var(--muted); margin-bottom:6px;">النوع: ${o.type === 'DELIVERY' ? 'توصيل' : 'استلام من الفرع'}${o.district ? ` • ${escapeHtml(o.district)}` : ''}${o.createdAt ? ` • ${escapeHtml(o.createdAt)}` : ''}${payTxt ? ` • ${escapeHtml(payTxt)}` : ''}</div>` +
-          (o.houseDetails ? `<div style="font-size:12px; color:var(--text); margin-bottom:6px;">العنوان/التفاصيل: ${escapeHtml(o.houseDetails)}</div>` : '') +
-          (o.mapLink ? `<div style="margin-bottom:8px;"><a href="${escapeHtml(o.mapLink)}" target="_blank" style="color:var(--maroon); font-size:12px; font-weight:bold;">فتح موقع التوصيل على الخريطة ↗</a></div>` : '') +
-          `<div style="white-space:pre-line; background:#ffffff; border:1px solid var(--border); padding:10px; border-radius:8px; margin-bottom:10px;">${escapeHtml(o.itemsSummary)}</div>` +
-          `<div class="summary-line"><span>الإجمالي:</span><strong style="color:var(--maroon);">${Number(o.total)} ر.س</strong></div></div>`;
-        html += `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;"><a href="tel:${escapeHtml(phone)}" class="btn-secondary" style="flex:1; text-align:center; text-decoration:none; border-radius:8px;">📞 اتصال بالمطعم</a><button type="button" class="btn-secondary" style="flex:1;" onclick="closeModal('trackModal'); openPhoneHistoryModal();">سجل الطلبات</button>`;
-        if (o.status === 'REJECTED') html += `<button type="button" class="btn-primary" style="flex:1;" onclick="dismissTrack('${escapeHtml(o.id)}')">إخفاء التتبع</button>`;
-        html += '</div>';
-        document.getElementById('trackBody').innerHTML = html;
-      }
-
-      window.openTrack = function (id) { openId = String(id); renderModal(); document.getElementById('trackModal').classList.add('open'); };
-      window.dismissTrack = function (id) { const d = ls(DKEY); if (d.indexOf(String(id)) < 0) d.push(String(id)); sv(DKEY, d); closeModal('trackModal'); window.renderTracker(); };
-      window.onOrderSubmittedTrack = function (beforeIds, orderId) {
-        const p = normalizePhone(loggedPhone);
-        const added = (storeData.orders || []).filter(o => beforeIds.indexOf(String(o.id)) < 0 && ((currentUser && o.uid === currentUser.uid) || normalizePhone(o.phone || '') === p)).sort((a, b) => orderSortVal(b) - orderSortVal(a))[0];
-        const targetId = added ? String(added.id) : String(orderId);
-        const t = ls(TKEY); if (t.indexOf(targetId) < 0) { t.push(targetId); sv(TKEY, t); }
-        closeModal('phoneHistoryModal'); window.renderTracker(); window.openTrack(targetId);
-      };
-      window.renderTracker();
-    })();
-
-    // تهيئة واجهة المصادقة والتشغيل
-    (function bootstrap() {
-      loggedPhone = ''; localStorage.removeItem(LOGGED_PHONE_KEY);
-      document.body.insertAdjacentHTML('beforeend', `
-        <div id="authModal" class="modal-backdrop" onclick="backdropClose(event, 'authModal')">
-          <div class="modal-box">
-            <div class="modal-header"><h3 style="margin:0;" id="authTitle">تسجيل الدخول</h3><button type="button" class="btn-secondary" onclick="closeModal('authModal')">✕ إغلاق</button></div>
-            <div id="authNamesBox" style="display:none"><label class="field-label">الاسم الأول</label><input id="authFirstName" type="text" autocomplete="given-name" /><label class="field-label">الاسم الأخير</label><input id="authLastName" type="text" autocomplete="family-name" /></div>
-            <label class="field-label">رقم الجوال</label><input id="authPhoneInput" type="tel" inputmode="numeric" autocomplete="username" placeholder="05xxxxxxxx" />
-            <label class="field-label">كلمة المرور (6 خانات على الأقل)</label><input id="authPassInput" type="password" autocomplete="current-password" placeholder="••••••" />
-            <div id="authPass2Box" style="display:none;"><label class="field-label">تأكيد كلمة المرور</label><input id="authPass2Input" type="password" autocomplete="new-password" placeholder="••••••" /></div>
-            <button id="authSubmitBtn" type="button" class="btn-primary" style="width:100%; padding:13px; font-size:15px;" onclick="authSubmit()">دخول</button>
-            <div style="text-align:center; margin-top:12px; font-size:13px;"><a href="#" id="authSwitchLink" style="color:var(--maroon); font-weight:bold;" onclick="authToggleMode(); return false;">ليس لديك حساب؟ أنشئ حساباً جديداً</a></div>
-            <div style="text-align:center; margin-top:8px; font-size:12px; color:var(--muted);">نسيت كلمة المرور؟ تواصل مع المطعم لإعادة تفعيل حسابك.</div>
-            <div id="authError" style="display:none; color:#a82828; font-size:13px; margin-top:12px; font-weight:bold;"></div>
-          </div>
-        </div>`);
-
-      const modeSwitcher = document.querySelector('.mode-switcher');
-      if (modeSwitcher) {
-        modeSwitcher.insertAdjacentHTML('beforebegin', `
-          <div id="loginBanner" style="display:none; background:#fdf4e4; border:1px solid var(--gold-bright); color:#6e4609; padding:12px 14px; border-radius:12px; margin-bottom:14px; font-size:13px; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <span>سجّل دخولك برقم جوالك لتتمكن من إضافة الأصناف للسلة وإرسال الطلب.</span>
-            <button type="button" class="btn-primary" onclick="openAuthModal()">تسجيل الدخول</button>
-          </div>`);
-      }
-
-      const loginInput = document.getElementById('loginPhoneInput');
-      if (loginInput) {
-        const box = loginInput.parentElement.parentElement, lbl = box.querySelector('label');
-        if (lbl) lbl.textContent = 'حسابك المسجّل برقم الجوال';
-        loginInput.readOnly = true;
-        const enterBtn = box.querySelector('.btn-primary'); if (enterBtn) enterBtn.style.display = 'none';
-        const outBtn = document.getElementById('logoutPhoneBtn'); if (outBtn) outBtn.textContent = 'تسجيل الخروج';
-      }
-
-      readLocalStore(); updateCartBadges(); syncFromFirebase();
-      setInterval(syncFromFirebase, 10000);
-      window.addEventListener('storage', e => { if (e.key === SHARED_STATE_KEY || e.key === LEGACY_STATE_KEY) readLocalStore(); });
-
-      if (typeof firebase === 'undefined') { applyAuthUI(); return; }
-      firebase.initializeApp(FIREBASE_WEB_CONFIG); fbAuth = firebase.auth(); fbAuth.languageCode = 'ar';
-      fbAuth.onAuthStateChanged(user => {
-        currentUser = user; loggedPhone = user && user.email ? localFromE164(user.email.split('@')[0]) : '';
-        if (loggedPhone) localStorage.setItem(LOGGED_PHONE_KEY, loggedPhone); else localStorage.removeItem(LOGGED_PHONE_KEY);
+    function initAuth() {
+      if (!window.firebase || !FIREBASE_WEB_CONFIG.apiKey) return;
+      const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(FIREBASE_WEB_CONFIG);
+      fbAuth = app.auth();
+      fbAuth.onAuthStateChanged(u => {
+        currentUser = u;
+        if (u && u.email && u.email.endsWith('@' + AUTH_EMAIL_DOMAIN)) {
+          loggedPhone = localFromE164('966' + u.email.split('@')[0]);
+          localStorage.setItem(LOGGED_PHONE_KEY, loggedPhone);
+        } else { loggedPhone = ''; localStorage.removeItem(LOGGED_PHONE_KEY); }
         applyAuthUI();
-        if (user) { fetchMyOrdersFromFirebase(); syncFromFirebase(); }
+        if (u) syncFromFirebase();
       });
+    }
+
+    (function () {
+      const m = document.createElement('div'); m.id = 'authModal'; m.className = 'modal-backdrop';
+      m.innerHTML = '<div class="modal-box" style="max-width:420px;"><div class="modal-header"><h3 id="authTitle" style="margin:0;">تسجيل الدخول</h3><button type="button" class="btn-secondary" onclick="closeModal(\'authModal\')">✕</button></div><form onsubmit="submitAuthForm(event)"><div id="authNameRow" style="display:none;"><label class="field-label">الاسم</label><input id="authName" type="text" placeholder="الاسم الكريم" /></div><label class="field-label">رقم الجوال</label><input id="authPhone" type="tel" dir="ltr" placeholder="05xxxxxxxx" required /><label class="field-label">كلمة المرور</label><input id="authPass" type="password" placeholder="6 أحرف/أرقام على الأقل" required /><div id="authPass2Row" style="display:none;"><label class="field-label">تأكيد كلمة المرور</label><input id="authPass2" type="password" /></div><div id="authError" style="display:none;color:#a82828;font-size:13px;font-weight:bold;margin-bottom:8px;"></div><button id="authSubmitBtn" type="submit" class="btn-primary" style="width:100%;padding:12px;">دخول</button><button id="authSwitchBtn" type="button" class="btn-secondary" style="width:100%;margin-top:8px;" onclick="setAuthMode(authMode===\'login\'?\'register\':\'login\')">مستخدم جديد؟ إنشاء حساب</button></form></div>';
+      document.body.appendChild(m);
+      const b = document.createElement('div'); b.id = 'loginBanner';
+      b.style.cssText = 'display:none;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#fdf4e4;border:1px solid #d49b35;border-radius:12px;padding:10px 14px;margin-bottom:14px;';
+      b.innerHTML = '<span style="font-size:13px;font-weight:bold;color:#6e1c22;">سجّل دخولك برقم الجوال لتظهر طلباتك وتتمكن من الطلب.</span><div style="display:flex;gap:8px;"><button type="button" class="btn-primary" onclick="openAuthModal(\'login\')">دخول</button><button type="button" class="btn-secondary" onclick="openAuthModal(\'register\')">حساب جديد</button></div>';
+      const hero = document.querySelector('.hero-header'); if (hero) hero.after(b);
+      initAuth();
     })();
+
+    readLocalStore(); updateCartBadges(); syncFromFirebase();
+    setInterval(syncFromFirebase, 6000);
+    window.addEventListener('storage', e => { if (e.key === SHARED_STATE_KEY || e.key === LEGACY_STATE_KEY) readLocalStore(); });
+  </script>
+
+  <!-- خريطة التوصيل بالكيلومتر -->
+  <script>
+  (function () {
+    var D = { perKm: 2, minFee: 10, maxKm: 30, minOrder: 30, lat: 21.5833, lng: 39.2083 };
+    var map, pin, circle, line, picked, ok = false, msg = 'حدّد موقع التوصيل على الخريطة', distKm = 0, fee = 0;
+    function cfg() { return Object.assign({}, D, storeData.delivery || {}); }
+    function km(a, b) {
+      var R = 6371, p = Math.PI / 180, dLat = (b.lat - a.lat) * p, dLng = (b.lng - a.lng) * p;
+      var x = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * p) * Math.cos(b.lat * p) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+      return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+    }
+    function setPin(lat, lng, pan) {
+      var c = cfg(), o = { lat: c.lat, lng: c.lng }; picked = { lat: +lat, lng: +lng };
+      distKm = km(o, picked); fee = Math.max(Number(c.minFee), Math.ceil(distKm) * Number(c.perKm));
+      ok = distKm <= Number(c.maxKm); msg = ok ? '' : 'خارج نطاق التوصيل (الحد ' + c.maxKm + ' كم).';
+      if (!pin) pin = L.circleMarker([picked.lat, picked.lng], { radius: 9, color: '#fff', weight: 2, fillColor: '#6e1c22', fillOpacity: 1 }).addTo(map);
+      else pin.setLatLng([picked.lat, picked.lng]);
+      if (line) map.removeLayer(line);
+      line = L.polyline([[o.lat, o.lng], [picked.lat, picked.lng]], { color: '#6e1c22', dashArray: '5,6', weight: 2 }).addTo(map);
+      if (pan) map.panTo([picked.lat, picked.lng]);
+      var link = 'https://maps.google.com/?q=' + picked.lat.toFixed(6) + ',' + picked.lng.toFixed(6);
+      syncCustomerFields('mapLink', link);
+      var d = getActiveDistrictObj(); selectedDistrictName = (d ? d.name : 'الصفا') + ' (' + distKm.toFixed(1) + ' كم)';
+      paint(); if (document.getElementById('cartModal').classList.contains('open')) renderCartSummary();
+    }
+    function paint() {
+      var c = cfg(), el = document.getElementById('quickZoneBanner'); if (!el) return;
+      if (!picked) { el.style.cssText = 'border-color:#d49b35;background:#fdf4e4;color:#8c5c12;'; el.textContent = 'اضغط على الخريطة أو «موقعي الحالي» لتحديد موقعك وحساب التوصيل (من ' + c.minFee + ' ر.س، الحد الأدنى ' + c.minOrder + ' ر.س).'; return; }
+      if (!ok) { el.style.cssText = 'border-color:#e4b5b5;background:#fdeaea;color:#9c2b2b;'; el.textContent = msg + ' المسافة ' + distKm.toFixed(1) + ' كم.'; return; }
+      el.style.cssText = 'border-color:#8bc9a2;background:#f3fbf6;color:#176637;';
+      el.textContent = 'المسافة: ' + distKm.toFixed(1) + ' كم | التوصيل: ' + fee + ' ر.س | الحد الأدنى: ' + c.minOrder + ' ر.س';
+    }
+    function drawOrigin() {
+      var c = cfg(), o = [c.lat, c.lng];
+      if (!map) {
+        map = L.map('deliveryMap').setView(o, 12);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(map);
+        map.on('click', function (e) { setPin(e.latlng.lat, e.latlng.lng, false); });
+      } else map.setView(o, 12);
+      if (circle) map.removeLayer(circle);
+      circle = L.circle(o, { radius: Number(c.maxKm) * 1000, color: '#6e1c22', fillColor: '#6e1c22', fillOpacity: 0.06, weight: 1.5 }).addTo(map);
+      if (picked) setPin(picked.lat, picked.lng, false); else paint();
+    }
+    var box = document.getElementById('deliveryAddressSection'), grid = box && box.querySelector('.delivery-grid');
+    if (grid) {
+      Array.prototype.forEach.call(grid.children, function (col) { if (col.querySelector('#quickDistrictSelect,#quickMapLink')) col.style.display = 'none'; });
+      var btn = document.createElement('div');
+      btn.innerHTML = '<button type="button" class="btn-secondary" style="width:100%;margin-bottom:0;" onclick="locateMe()">📍 تحديد موقعي الحالي</button>';
+      grid.insertBefore(btn, grid.firstChild);
+      var m = document.createElement('div'); m.id = 'deliveryMap'; box.insertBefore(m, document.getElementById('quickZoneBanner'));
+    }
+    var df = document.getElementById('deliveryFields');
+    if (df) Array.prototype.forEach.call(df.children, function (el) { if (el.querySelector('#modalDistrictSelect,#checkoutMapLink')) el.style.display = 'none'; });
+    window.locateMe = function () {
+      if (!navigator.geolocation) return showToast('المتصفح لا يدعم تحديد الموقع');
+      navigator.geolocation.getCurrentPosition(function (p) { setPin(p.coords.latitude, p.coords.longitude, true); }, function () { showToast('تعذر الوصول للموقع، اضغط على الخريطة'); }, { enableHighAccuracy: true, timeout: 10000 });
+    };
+    var _z = window.updateZoneBanner; window.updateZoneBanner = function () { if (!map) return _z(); drawOrigin(); };
+    var _s = window.renderCartSummary;
+    window.renderCartSummary = function () {
+      _s(); if (orderMode !== 'DELIVERY') return;
+      var c = cfg(), sub = cart.reduce(function (a, x) { return a + x.qty * x.unitPrice; }, 0);
+      var f = picked ? fee : Number(c.minFee), minO = Number(c.minOrder);
+      var lines = document.querySelectorAll('#cartSummaryBox .summary-line');
+      if (lines[1]) lines[1].innerHTML = '<span>التوصيل' + (picked ? ' (' + distKm.toFixed(1) + ' كم)' : '') + ':</span><strong>' + f + ' ر.س</strong>';
+      if (lines[2]) lines[2].innerHTML = '<span>الإجمالي النهائي:</span><strong>' + (sub + f) + ' ر.س</strong>';
+      var w = document.getElementById('minOrderWarning'), b = document.getElementById('submitOrderBtn');
+      if (!storeData.storeOpen || !storeData.deliveryOpen) { w.style.display = 'block'; w.textContent = 'التوصيل مغلق حالياً.'; b.disabled = true; }
+      else if (!picked || !ok) { w.style.display = 'block'; w.textContent = msg; b.disabled = true; }
+      else if (sub < minO) { w.style.display = 'block'; w.textContent = 'الحد الأدنى للطلب ' + minO + ' ر.س (المتبقي ' + (minO - sub) + ' ر.س).'; b.disabled = true; }
+      else { w.style.display = 'none'; b.disabled = false; }
+    };
+    window.isDeliveryMapReady = function () { return Boolean(picked && ok); };
+    window.getDeliveryMapMsg = function () { return msg; };
+    window.onStoreMapCfgSync = function () { if (map) drawOrigin(); };
+    window.onDeliveryMapResize = function () { if (map) setTimeout(function () { map.invalidateSize(); }, 80); };
+    drawOrigin();
+  })();
+  </script>
+
+  <!-- تتبع الطلب الحي للعميل -->
+  <script>
+  (function () {
+    var ST = { NEW: 'بانتظار القبول', PREPARING: 'قيد التحضير', READY: 'جاهز للاستلام', OUT: 'مع المندوب', DONE: 'تم التسليم', REJECTED: 'مرفوض' };
+    var D_STEPS = ['NEW', 'PREPARING', 'OUT', 'DONE'], P_STEPS = ['NEW', 'PREPARING', 'READY', 'DONE'];
+    var activeId = null, poll = null;
+    function norm(s) { s = String(s || '').toUpperCase(); return s === 'ACCEPTED' ? 'PREPARING' : (s === 'DELIVERED' ? 'DONE' : (ST[s] ? s : 'NEW')); }
+    function mine() {
+      var uid = currentUser && currentUser.uid; if (!uid) return [];
+      var m = {};
+      loadLocalOrders().forEach(function (o) { if (o && o.id && (!o.uid || o.uid === uid)) m[o.id] = o; });
+      (storeData.orders || []).forEach(function (o) { if (o && o.id && o.uid === uid) m[o.id] = Object.assign({}, m[o.id], o); });
+      return Object.values(m).sort(function (a, b) { return orderSortVal(b) - orderSortVal(a); });
+    }
+    function cardHtml(o) {
+      var st = norm(o.status), bad = st === 'REJECTED', steps = o.type === 'PICKUP' ? P_STEPS : D_STEPS;
+      var idx = steps.indexOf(st); if (idx < 0) idx = 0;
+      var rail = bad ? '<div class="track-pill" style="grid-column:1/-1;background:#fdeaea;color:#9c2b2b;border-color:#efb3b3;">تم رفض الطلب من المطعم</div>'
+        : [0, 1, 2].map(function (i) { var k = steps[i], cls = i < idx ? 'done' : (i === idx ? 'cur' : ''); return '<div class="track-pill ' + cls + '">' + (i < idx ? '✓ ' : '') + ST[k] + '</div>'; }).join('');
+      return '<div class="track-card ' + (bad ? 'bad' : '') + '" onclick="openTrackModal(\'' + escapeHtml(o.id) + '\')"><div class="track-head"><div><strong style="color:var(--maroon);">طلب #' + escapeHtml(o.displayId || o.id) + '</strong> <span style="font-size:12px;color:var(--muted);">• ' + (o.type === 'PICKUP' ? 'استلام' : 'توصيل') + ' • ' + Number(o.total || 0) + ' ر.س</span></div><span class="pill ' + (bad ? 'pill-closed' : 'pill-info') + '">' + ST[st] + '</span></div><div class="track-rail">' + rail + '</div></div>';
+    }
+    window.renderTracker = function () {
+      var box = document.getElementById('trackBox'); if (!box) return;
+      var list = mine().filter(function (o) { return (Date.now() - orderSortVal(o)) < 86400000; }).slice(0, 2);
+      box.innerHTML = list.map(cardHtml).join('');
+      if (activeId && document.getElementById('trackModal').classList.contains('open')) paintModal();
+    };
+    function paintModal() {
+      var o = mine().find(function (x) { return String(x.id) === String(activeId); }); if (!o) return;
+      var st = norm(o.status), bad = st === 'REJECTED', steps = o.type === 'PICKUP' ? P_STEPS : D_STEPS, cur = steps.indexOf(st);
+      var sub = { NEW: 'تم استلام طلبك وبانتظار تأكيد المطعم.', PREPARING: 'المطبخ يجهّز طلبك الآن.', READY: 'طلبك جاهز، تفضّل بالاستلام من الفرع.', OUT: o.assignedDriverName ? ('المندوب ' + o.assignedDriverName + ' في طريقه إليك.') : 'طلبك خرج مع المندوب.', DONE: 'بالعافية! تم تسليم طلبك.' };
+      var tl = steps.map(function (k, i) {
+        var cls = (!bad && i < cur) ? 'done' : (!bad && i === cur ? 'cur' : 'pending');
+        return '<div class="track-step ' + cls + '"><div class="track-dot">' + (!bad && i < cur ? '✓' : (i + 1)) + '</div><div><div style="font-weight:bold;font-size:15px;">' + ST[k] + '</div><div style="font-size:13px;color:var(--muted);">' + sub[k] + '</div></div></div>';
+      }).join('');
+      if (bad) tl += '<div class="track-step cur"><div class="track-dot" style="background:#a82828;">✕</div><div><div style="font-weight:bold;color:#a82828;">مرفوض</div><div style="font-size:13px;color:var(--muted);">نعتذر، لم يتمكن المطعم من قبول الطلب.</div></div></div>';
+      document.getElementById('trackBody').innerHTML =
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;"><div><strong style="font-size:18px;color:var(--maroon);">طلب #' + escapeHtml(o.displayId || o.id) + '</strong> <span style="font-size:13px;color:var(--muted);">' + escapeHtml(o.createdAt || '') + '</span></div><span class="pill ' + (bad ? 'pill-closed' : 'pill-open') + '">' + ST[st] + '</span></div>' +
+        '<div style="background:var(--surface-soft);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:14px;">' + tl + '</div>' +
+        (o.type !== 'PICKUP' && o.assignedDriverName ? '<div class="summary-box">المندوب: <strong>' + escapeHtml(o.assignedDriverName) + '</strong></div>' : '') +
+        '<div class="summary-box" style="white-space:pre-line;">' + escapeHtml(o.itemsSummary || '') + '</div>' +
+        '<div class="summary-box"><div class="summary-line"><span>الإجمالي</span><strong>' + Number(o.total || 0) + ' ر.س</strong></div></div>';
+    }
+    async function pollOne() {
+      if (!activeId || !currentUser) return;
+      var tr = await safeGetJson('orderTracking/' + encodeURIComponent(activeId));
+      if (!tr || !tr.status) return;
+      var list = loadLocalOrders(), hit = false;
+      list.forEach(function (o) { if (String(o.id) === String(activeId)) { o.status = tr.status; if (tr.assignedDriverName) o.assignedDriverName = tr.assignedDriverName; hit = true; } });
+      if (hit) localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(list));
+      (storeData.orders || []).forEach(function (o) { if (String(o.id) === String(activeId)) { o.status = tr.status; if (tr.assignedDriverName) o.assignedDriverName = tr.assignedDriverName; } });
+      renderTracker();
+    }
+    window.openTrackModal = function (id) {
+      activeId = id; paintModal(); document.getElementById('trackModal').classList.add('open');
+      clearInterval(poll); pollOne(); poll = setInterval(pollOne, 4000);
+    };
+    var _c = window.closeModal;
+    window.closeModal = function (id) { if (id === 'trackModal') { clearInterval(poll); activeId = null; } _c(id); };
+    window.onOrderSubmittedTrack = function (before, createdId) { renderTracker(); openTrackModal(createdId || mine()[0].id); };
+    var box = document.createElement('div'); box.id = 'trackBox';
+    var ms = document.querySelector('.mode-switcher'); if (ms) ms.after(box);
+    var m = document.createElement('div'); m.id = 'trackModal'; m.className = 'modal-backdrop';
+    m.onclick = function (e) { if (e.target.id === 'trackModal') closeModal('trackModal'); };
+    m.innerHTML = '<div class="modal-box track-big"><div class="modal-header"><h3 style="margin:0;">تتبع الطلب</h3><button type="button" class="btn-secondary" onclick="closeModal(\'trackModal\')">✕ إغلاق</button></div><div id="trackBody" style="flex:1;"></div></div>';
+    document.body.appendChild(m);
+    renderTracker();
+  })();
   </script>
 </body>
 </html>
