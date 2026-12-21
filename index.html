@@ -662,7 +662,7 @@
     let modalSelections = {};
     let selectedDistrictName = 'الصفا';
     let currentUser = null, fbAuth = null, authMode = 'login';
-    let submittingOrder = false, quickSync = false, orderPutFailed = false;
+    let submittingOrder = false, quickSync = false, orderPutFailed = false, isSyncingRemote = false;
 
     const NATIVE_FETCH = window.fetch.bind(window);
 
@@ -679,6 +679,9 @@
       el.textContent = msg; el.style.display = 'block';
       clearTimeout(window._cToast);
       window._cToast = setTimeout(() => { el.style.display = 'none'; }, 2800);
+    }
+    function orderSortVal(o) {
+      return Number(o && o.ts) || parseInt(String((o && o.id) || '').split('-')[0], 10) || 0;
     }
 
     function tidyOptionTitle(t) {
@@ -710,7 +713,6 @@
       }).join('\n');
     }
 
-    // طبقة fetch موحدة: توكن Firebase + إثراء بيانات الطلب + تتبع فشل الإرسال
     window.fetch = async function (url, opts) {
       let targetUrl = url;
       let nextOpts = opts ? Object.assign({}, opts) : undefined;
@@ -791,7 +793,7 @@
 
       storeData = {
         ...FALLBACK_STORE, ...parsed, storeOpen, deliveryOpen, pickupOpen,
-        nextOrderSeq: Number(parsed.nextOrderSeq) || FALLBACK_STORE.nextOrderSeq,
+        nextOrderSeq: Math.max(Number(parsed.nextOrderSeq) || 0, Number(storeData.nextOrderSeq) || 0, FALLBACK_STORE.nextOrderSeq),
         branch: { ...FALLBACK_STORE.branch, ...(parsed.branch || {}) },
         settings: mergedSettings,
         categories: remoteCategories.length ? remoteCategories : FALLBACK_STORE.categories,
@@ -822,20 +824,26 @@
     }
 
     async function syncFromFirebase() {
-      if (quickSync) {
-        try {
-          const r = await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { cache: 'no-store' });
-          const n = Number(await r.json());
-          if (n > 0) storeData.nextOrderSeq = n;
-        } catch (e) {}
-        return;
-      }
+      if (isSyncingRemote) return;
+      isSyncingRemote = true;
       try {
-        const res = await fetch(`${FIREBASE_DB_URL}/.json`, { cache: 'no-store' });
-        if (!res.ok) return;
-        const remoteData = await res.json();
-        if (remoteData && typeof remoteData === 'object') applyStoreSnapshot(remoteData);
-      } catch (e) {}
+        if (quickSync) {
+          try {
+            const r = await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { cache: 'no-store' });
+            const n = Number(await r.json());
+            if (n > 0) storeData.nextOrderSeq = Math.max(Number(storeData.nextOrderSeq) || 0, n);
+          } catch (e) {}
+          return;
+        }
+        try {
+          const res = await fetch(`${FIREBASE_DB_URL}/.json`, { cache: 'no-store' });
+          if (!res.ok) return;
+          const remoteData = await res.json();
+          if (remoteData && typeof remoteData === 'object') applyStoreSnapshot(remoteData);
+        } catch (e) {}
+      } finally {
+        isSyncingRemote = false;
+      }
     }
 
     function populateDistrictSelects() {
@@ -1164,7 +1172,10 @@
         }
 
         const subTotal = cart.reduce((s, c) => s + c.qty * c.unitPrice, 0), total = subTotal + deliveryFee;
-        const seqNum = Number(storeData.nextOrderSeq) || 1001, nextSeq = seqNum + 1, orderId = String(seqNum);
+        const seqNum = Math.max(Number(storeData.nextOrderSeq) || 1001, 1001);
+        const nextSeq = seqNum + 1;
+        const randSuffix = Math.floor(100 + Math.random() * 900);
+        const orderId = `${seqNum}-${randSuffix}`;
         const itemsLines = cart.map(c => `• ${c.qty}x ${c.name}${c.optionsText ? ` (${c.optionsText})` : ''}${c.note ? ` [ملاحظة: ${c.note}]` : ''}`).join('\n');
         const extraDeliveryInfo = isDelivery ? ` - ${districtName} | موقع قوقل ماب: ${mapLink}` + (houseDetails ? ` | التفاصيل: ${houseDetails}` : '') : ` - استلام من ${storeData.branch.name}`;
 
@@ -1175,13 +1186,14 @@
 
         const beforeIds = (storeData.orders || []).map(o => String(o.id));
         const newOrder = {
-          id: orderId, type: isDelivery ? 'DELIVERY' : 'PICKUP',
+          id: orderId, displayId: String(seqNum), type: isDelivery ? 'DELIVERY' : 'PICKUP',
           customer: `${custName} (${custPhone})${extraDeliveryInfo} | الدفع: ${paymentMethod}`,
           district: districtName, mapLink, houseDetails, phone: custPhone,
           itemsSummary: itemsLines, kitchen: buildKitchenText(cart),
           total, subtotal: subTotal, deliveryFee,
           payment: paymentObj,
           status: 'NEW',
+          ts: Date.now(),
           createdAt: new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
         };
 
@@ -1195,11 +1207,13 @@
           return;
         }
 
-        await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nextSeq) });
+        const remoteSeq = Number(await (await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { cache: 'no-store' })).json().catch(() => 0)) || 0;
+        const monotonicNextSeq = Math.max(remoteSeq, nextSeq);
+        await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(monotonicNextSeq) });
         await fetch(`${FIREBASE_DB_URL}/meta/rev.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Date.now()) });
 
         loggedPhone = custPhone; localStorage.setItem(LOGGED_PHONE_KEY, loggedPhone);
-        storeData.nextOrderSeq = nextSeq; storeData.orders.unshift(newOrder);
+        storeData.nextOrderSeq = monotonicNextSeq; storeData.orders.unshift(newOrder);
         try { localStorage.setItem(SHARED_STATE_KEY, JSON.stringify(storeData)); } catch (e) {}
         cart = []; saveCart(); closeModal('cartModal'); renderHeaderAndMode();
 
@@ -1208,7 +1222,7 @@
         } else {
           openPhoneHistoryModal();
         }
-        showToast(`تم إرسال طلبك بنجاح! رقم الطلب #${orderId}`);
+        showToast(`تم إرسال طلبك بنجاح! رقم الطلب #${seqNum}`);
       } catch (e) {
         cart = JSON.parse(cartBackup); saveCart();
         closeModal('phoneHistoryModal'); openCartModal();
@@ -1302,14 +1316,15 @@
       const box = document.getElementById('phoneHistoryList');
       if (!loggedPhone) { box.innerHTML = '<div style="color:var(--muted); text-align:center; padding:18px; background:var(--surface-soft); border-radius:10px;">سجّل رقم جوالك بالأعلى لعرض جميع طلباتك السابقة والحالية.</div>'; return; }
       const targetDigits = normalizePhone(loggedPhone);
-      const matchingOrders = (storeData.orders || []).filter(o => { const op = normalizePhone(o.phone || ''); return op ? op === targetDigits : String(o.customer || '').includes(loggedPhone); }).sort((a, b) => Number(b.id) - Number(a.id));
+      const matchingOrders = (storeData.orders || []).filter(o => { const op = normalizePhone(o.phone || ''); return op ? op === targetDigits : String(o.customer || '').includes(loggedPhone); }).sort((a, b) => orderSortVal(b) - orderSortVal(a));
       if (!matchingOrders.length) { box.innerHTML = `<div style="color:var(--muted); text-align:center; padding:18px; background:var(--surface-soft); border-radius:10px;">لا توجد طلبات مسجلة للرقم ${escapeHtml(loggedPhone)} حتى الآن.</div>`; return; }
       box.innerHTML = matchingOrders.map(ord => {
         const payTxt = getPaymentBadgeText(ord);
+        const labelId = ord.displayId || ord.id;
         return `
         <div class="history-card">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
-            <strong style="font-size:16px; color:var(--maroon);">طلب رقم #${escapeHtml(ord.id)}</strong>
+            <strong style="font-size:16px; color:var(--maroon);">طلب رقم #${escapeHtml(labelId)}</strong>
             <div style="display:flex; gap:8px; align-items:center;">
               <span class="pill pill-info">${escapeHtml(getStatusText(ord.status))}</span>
               <button type="button" class="btn-primary" style="padding:6px 12px; font-size:12px;" onclick="reorderPastOrder('${escapeHtml(ord.id)}')">↻ إعادة طلب</button>
@@ -1532,7 +1547,7 @@
 
       function moveDoneToHistory(list) {
         const dis = ls(DKEY); let moved = false, movedId = null;
-        list.forEach(o => { const id = String(o.id); if (o.status === 'DONE' && dis.indexOf(id) < 0) { dis.push(id); moved = true; movedId = id; } });
+        list.forEach(o => { const id = String(o.id); if (o.status === 'DONE' && dis.indexOf(id) < 0) { dis.push(id); moved = true; movedId = o.displayId || id; } });
         if (moved) {
           sv(DKEY, dis); showToast(`تم استلام الطلب #${movedId} — تم نقله إلى سجل الطلبات`);
           if (String(openId) === String(movedId) && document.getElementById('trackModal').classList.contains('open')) { closeModal('trackModal'); openPhoneHistoryModal(); }
@@ -1544,18 +1559,18 @@
         moveDoneToHistory(allMine); dis = ls(DKEY);
         const list = allMine.filter(o => { const id = String(o.id); if (ACTIVE.indexOf(o.status) > -1) { if (tracked.indexOf(id) < 0) { tracked.push(id); changed = true; } return true; } return o.status === 'REJECTED' && tracked.indexOf(id) > -1 && dis.indexOf(id) < 0; });
         if (changed) sv(TKEY, tracked);
-        return list.sort((a, b) => Number(b.id) - Number(a.id)).slice(0, 3);
+        return list.sort((a, b) => orderSortVal(b) - orderSortVal(a)).slice(0, 3);
       }
 
       window.renderTracker = function () {
         const box = document.getElementById('trackBox'); if (!box) return;
         const list = visible();
         box.innerHTML = list.map(o => {
-          const bad = o.status === 'REJECTED', i = idxOf(o.status);
+          const bad = o.status === 'REJECTED', i = idxOf(o.status), labelId = o.displayId || o.id;
           const railHtml = bad ? '' : '<div class="track-rail">' + railOf(o).map((st, n) => `<div class="track-pill ${n < i ? 'done' : (n === i ? 'cur' : '')}">${n < i ? '✓ ' : ''}${st.label}</div>`).join('') + '</div>';
-          return `<div class="track-card ${bad ? 'bad' : ''}" onclick="openTrack('${escapeHtml(o.id)}')"><div class="track-head"><div><strong style="color:var(--maroon);">تتبع الطلب #${escapeHtml(o.id)}</strong><span style="font-size:12px; color:var(--muted); margin-right:8px;">${escapeHtml(lineOf(o))}</span></div><span style="font-size:12px; color:var(--maroon); font-weight:bold;">التفاصيل ‹</span></div>${railHtml}</div>`;
+          return `<div class="track-card ${bad ? 'bad' : ''}" onclick="openTrack('${escapeHtml(o.id)}')"><div class="track-head"><div><strong style="color:var(--maroon);">تتبع الطلب #${escapeHtml(labelId)}</strong><span style="font-size:12px; color:var(--muted); margin-right:8px;">${escapeHtml(lineOf(o))}</span></div><span style="font-size:12px; color:var(--maroon); font-weight:bold;">التفاصيل ‹</span></div>${railHtml}</div>`;
         }).join('');
-        list.forEach(o => { if (lastStatus[o.id] && lastStatus[o.id] !== o.status) showToast(`طلبك #${o.id}: ${lineOf(o)}`); lastStatus[o.id] = o.status; });
+        list.forEach(o => { const labelId = o.displayId || o.id; if (lastStatus[o.id] && lastStatus[o.id] !== o.status) showToast(`طلبك #${labelId}: ${lineOf(o)}`); lastStatus[o.id] = o.status; });
         sv(SKEY, lastStatus);
         if (document.getElementById('trackModal').classList.contains('open')) renderModal();
       };
@@ -1566,7 +1581,8 @@
         const phone = (storeData.settings && storeData.settings.phone) || '0563040470';
         const eta = o.type === 'DELIVERY' ? storeData.settings.deliveryDuration : storeData.settings.pickupDuration;
         const payTxt = getPaymentBadgeText(o);
-        document.getElementById('trackTitle').textContent = `تفاصيل وتتبع الطلب #${o.id}`;
+        const labelId = o.displayId || o.id;
+        document.getElementById('trackTitle').textContent = `تفاصيل وتتبع الطلب #${labelId}`;
 
         let html = '';
         if (o.status === 'REJECTED') html += `<div style="background:#fdeaea; border:1px solid #e4b5b5; border-radius:10px; padding:12px; color:#9c2b2b; font-weight:bold; margin-bottom:14px;">${escapeHtml(lineOf(o))}. تواصل مع المطعم لمعرفة السبب.</div>`;
@@ -1592,7 +1608,7 @@
       window.dismissTrack = function (id) { const d = ls(DKEY); if (d.indexOf(String(id)) < 0) d.push(String(id)); sv(DKEY, d); closeModal('trackModal'); window.renderTracker(); };
       window.onOrderSubmittedTrack = function (beforeIds, orderId) {
         const p = normalizePhone(loggedPhone);
-        const added = (storeData.orders || []).filter(o => beforeIds.indexOf(String(o.id)) < 0 && normalizePhone(o.phone || '') === p).sort((a, b) => Number(b.id) - Number(a.id))[0];
+        const added = (storeData.orders || []).filter(o => beforeIds.indexOf(String(o.id)) < 0 && normalizePhone(o.phone || '') === p).sort((a, b) => orderSortVal(b) - orderSortVal(a))[0];
         const targetId = added ? String(added.id) : String(orderId);
         const t = ls(TKEY); if (t.indexOf(targetId) < 0) { t.push(targetId); sv(TKEY, t); }
         closeModal('phoneHistoryModal'); window.renderTracker(); window.openTrack(targetId);
@@ -1637,7 +1653,7 @@
       }
 
       readLocalStore(); updateCartBadges(); syncFromFirebase();
-      setInterval(syncFromFirebase, 5000);
+      setInterval(syncFromFirebase, 10000);
       window.addEventListener('storage', e => { if (e.key === SHARED_STATE_KEY || e.key === LEGACY_STATE_KEY) readLocalStore(); });
 
       if (typeof firebase === 'undefined') { applyAuthUI(); return; }
