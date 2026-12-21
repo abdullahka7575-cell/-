@@ -550,6 +550,7 @@
     const LEGACY_STATE_KEY = 'ALREWAQ_STORE_V2_FULL_STATE_V5';
     const CUSTOMER_CART_KEY = 'ALREWAQ_CUSTOMER_CART_V1';
     const LOGGED_PHONE_KEY = 'ALREWAQ_CUSTOMER_LOGGED_PHONE';
+    const LOCAL_ORDERS_KEY = 'ALREWAQ_CUSTOMER_LOCAL_ORDERS_V1';
 
     const ALLOWED_DISTRICTS_LIST = [
       { name: 'الصفا', fee: 10, minOrder: 10 }, { name: 'المروة', fee: 15, minOrder: 15 },
@@ -684,6 +685,17 @@
       return Number(o && o.ts) || parseInt(String((o && o.id) || '').split('-')[0], 10) || 0;
     }
 
+    function loadLocalOrders() {
+      try { const a = JSON.parse(localStorage.getItem(LOCAL_ORDERS_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+    }
+    function saveLocalOrder(ord) {
+      try {
+        const list = loadLocalOrders().filter(x => String(x.id) !== String(ord.id));
+        list.unshift(ord);
+        localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(list.slice(0, 40)));
+      } catch (e) {}
+    }
+
     function tidyOptionTitle(t) {
       return String(t || '').replace(/\(.*?\)/g, '').replace(/^\s*(اختيار|اختر)\s+/, '').trim();
     }
@@ -719,7 +731,7 @@
       const isOrderPut = typeof targetUrl === 'string' && nextOpts && nextOpts.method === 'PUT' && /\/orders\/[^/?]+\.json/.test(targetUrl);
 
       try {
-        if (currentUser && typeof targetUrl === 'string' && targetUrl.startsWith(FIREBASE_DB_URL) && !/auth=/.test(targetUrl)) {
+        if (currentUser && typeof targetUrl === 'string' && targetUrl.startsWith(FIREBASE_DB_URL) && !/[?&]auth=/.test(targetUrl)) {
           const token = await currentUser.getIdToken();
           targetUrl += (targetUrl.includes('?') ? '&' : '?') + 'auth=' + encodeURIComponent(token);
         }
@@ -776,7 +788,6 @@
 
     function applyStoreSnapshot(parsed) {
       if (!parsed || typeof parsed !== 'object') return;
-      const firebaseOrders = toArr(parsed.orders);
       const remoteCategories = toArr(parsed.categories);
       const remoteSubItems = toArr(parsed.subItems);
       const remoteDistricts = toArr(parsed.districts);
@@ -791,16 +802,21 @@
       if (mergedSettings.deliveryAutoSchedule) deliveryOpen = storeOpen && isTimeWithinRange(mergedSettings.deliveryOpenTime, mergedSettings.deliveryCloseTime);
       if (mergedSettings.pickupAutoSchedule) pickupOpen = storeOpen && isTimeWithinRange(mergedSettings.pickupOpenTime, mergedSettings.pickupCloseTime);
 
+      const mergedOrdersMap = new Map();
+      loadLocalOrders().forEach(o => { if (o && o.id) mergedOrdersMap.set(String(o.id), o); });
+      (storeData.orders || []).forEach(o => { if (o && o.id) mergedOrdersMap.set(String(o.id), { ...mergedOrdersMap.get(String(o.id)), ...o }); });
+      toArr(parsed.orders).forEach(o => { if (o && o.id) mergedOrdersMap.set(String(o.id), { ...mergedOrdersMap.get(String(o.id)), ...o }); });
+
       storeData = {
         ...FALLBACK_STORE, ...parsed, storeOpen, deliveryOpen, pickupOpen,
         nextOrderSeq: Math.max(Number(parsed.nextOrderSeq) || 0, Number(storeData.nextOrderSeq) || 0, FALLBACK_STORE.nextOrderSeq),
         branch: { ...FALLBACK_STORE.branch, ...(parsed.branch || {}) },
         settings: mergedSettings,
         categories: remoteCategories.length ? remoteCategories : FALLBACK_STORE.categories,
-        subItems: remoteSubItems,
+        subItems: remoteSubItems.length ? remoteSubItems : storeData.subItems,
         items: remoteItems.length ? remoteItems : FALLBACK_STORE.items,
         districts: remoteDistricts.length ? remoteDistricts : FALLBACK_STORE.districts,
-        orders: firebaseOrders
+        orders: Array.from(mergedOrdersMap.values())
       };
 
       try { localStorage.setItem(SHARED_STATE_KEY, JSON.stringify(storeData)); } catch (e) {}
@@ -823,24 +839,79 @@
       populateDistrictSelects(); renderHeaderAndMode(); renderCategoriesAndMenu(); updateZoneBanner();
     }
 
+    async function safeGetJson(path) {
+      try {
+        const r = await fetch(`${FIREBASE_DB_URL}/${path}.json`, { cache: 'no-store' });
+        if (!r.ok) return null;
+        return await r.json();
+      } catch (e) { return null; }
+    }
+
+    // تعديل العميل: جلب طلبات العميل فقط عبر orderBy="uid"
+    async function fetchMyOrdersFromFirebase() {
+      if (!currentUser || !currentUser.uid) return;
+      try {
+        const token = await currentUser.getIdToken();
+        const q = `${FIREBASE_DB_URL}/orders.json?orderBy=${encodeURIComponent('"uid"')}&equalTo=${encodeURIComponent('"' + currentUser.uid + '"')}&auth=${encodeURIComponent(token)}`;
+        const res = await NATIVE_FETCH(q, { cache: 'no-store' });
+        if (!res.ok) return;
+        const obj = await res.json();
+        const serverOrders = toArr(obj);
+        if (!serverOrders.length) return;
+
+        const mergedMap = new Map();
+        (storeData.orders || []).forEach(o => { if (o && o.id) mergedMap.set(String(o.id), o); });
+        serverOrders.forEach(o => {
+          if (!o || !o.id) return;
+          const prev = mergedMap.get(String(o.id)) || {};
+          const next = { ...prev, ...o };
+          mergedMap.set(String(o.id), next);
+          saveLocalOrder(next);
+        });
+        storeData.orders = Array.from(mergedMap.values());
+        if (document.getElementById('phoneHistoryModal').classList.contains('open')) renderPhoneHistoryContent();
+        if (typeof window.renderTracker === 'function') window.renderTracker();
+      } catch (e) {}
+    }
+
     async function syncFromFirebase() {
       if (isSyncingRemote) return;
       isSyncingRemote = true;
       try {
         if (quickSync) {
-          try {
-            const r = await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { cache: 'no-store' });
-            const n = Number(await r.json());
+          if (currentUser) {
+            const n = Number(await safeGetJson('nextOrderSeq'));
             if (n > 0) storeData.nextOrderSeq = Math.max(Number(storeData.nextOrderSeq) || 0, n);
-          } catch (e) {}
+          }
           return;
         }
-        try {
-          const res = await fetch(`${FIREBASE_DB_URL}/.json`, { cache: 'no-store' });
-          if (!res.ok) return;
-          const remoteData = await res.json();
-          if (remoteData && typeof remoteData === 'object') applyStoreSnapshot(remoteData);
-        } catch (e) {}
+        const keys = ['storeOpen', 'deliveryOpen', 'pickupOpen', 'branch', 'delivery', 'settings', 'categories', 'subItems', 'items', 'districts'];
+        if (currentUser) keys.push('nextOrderSeq');
+        const vals = await Promise.all(keys.map(k => safeGetJson(k)));
+        const snap = {};
+        keys.forEach((k, i) => { if (vals[i] !== null && vals[i] !== undefined) snap[k] = vals[i]; });
+        if (Object.keys(snap).length) applyStoreSnapshot(snap);
+
+        if (currentUser) {
+          await fetchMyOrdersFromFirebase();
+          const localOrders = loadLocalOrders();
+          if (localOrders.length) {
+            const updates = await Promise.all(localOrders.slice(0, 10).map(async o => {
+              const tr = await safeGetJson(`orderTracking/${encodeURIComponent(o.id)}`);
+              return (tr && tr.status) ? { id: String(o.id), status: tr.status, updatedAt: tr.updatedAt } : null;
+            }));
+            let changed = false;
+            updates.forEach(u => {
+              if (!u) return;
+              const target = (storeData.orders || []).find(o => String(o.id) === u.id);
+              if (target && target.status !== u.status) { target.status = u.status; saveLocalOrder(target); changed = true; }
+            });
+            if (changed) {
+              if (document.getElementById('phoneHistoryModal').classList.contains('open')) renderPhoneHistoryContent();
+              if (typeof window.renderTracker === 'function') window.renderTracker();
+            }
+          }
+        }
       } finally {
         isSyncingRemote = false;
       }
@@ -1193,6 +1264,7 @@
           total, subtotal: subTotal, deliveryFee,
           payment: paymentObj,
           status: 'NEW',
+          uid: currentUser.uid,
           ts: Date.now(),
           createdAt: new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
         };
@@ -1202,18 +1274,20 @@
         });
         if (orderPutFailed) {
           cart = JSON.parse(cartBackup); saveCart();
-          closeModal('phoneHistoryModal'); openCartModal();
+          closeModal('cartModal'); openCartModal();
           showToast('تعذر إرسال الطلب، تأكد من الاتصال وأعد المحاولة');
           return;
         }
 
-        const remoteSeq = Number(await (await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { cache: 'no-store' })).json().catch(() => 0)) || 0;
+        const remoteSeq = Number(await safeGetJson('nextOrderSeq')) || 0;
         const monotonicNextSeq = Math.max(remoteSeq, nextSeq);
         await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(monotonicNextSeq) });
         await fetch(`${FIREBASE_DB_URL}/meta/rev.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Date.now()) });
 
         loggedPhone = custPhone; localStorage.setItem(LOGGED_PHONE_KEY, loggedPhone);
-        storeData.nextOrderSeq = monotonicNextSeq; storeData.orders.unshift(newOrder);
+        storeData.nextOrderSeq = monotonicNextSeq;
+        storeData.orders = [newOrder, ...(storeData.orders || []).filter(o => String(o.id) !== String(orderId))];
+        saveLocalOrder(newOrder);
         try { localStorage.setItem(SHARED_STATE_KEY, JSON.stringify(storeData)); } catch (e) {}
         cart = []; saveCart(); closeModal('cartModal'); renderHeaderAndMode();
 
@@ -1225,7 +1299,7 @@
         showToast(`تم إرسال طلبك بنجاح! رقم الطلب #${seqNum}`);
       } catch (e) {
         cart = JSON.parse(cartBackup); saveCart();
-        closeModal('phoneHistoryModal'); openCartModal();
+        closeModal('cartModal'); openCartModal();
         showToast('تعذر إرسال الطلب، تأكد من الاتصال وأعد المحاولة');
       } finally {
         quickSync = false; submittingOrder = false;
@@ -1316,7 +1390,11 @@
       const box = document.getElementById('phoneHistoryList');
       if (!loggedPhone) { box.innerHTML = '<div style="color:var(--muted); text-align:center; padding:18px; background:var(--surface-soft); border-radius:10px;">سجّل رقم جوالك بالأعلى لعرض جميع طلباتك السابقة والحالية.</div>'; return; }
       const targetDigits = normalizePhone(loggedPhone);
-      const matchingOrders = (storeData.orders || []).filter(o => { const op = normalizePhone(o.phone || ''); return op ? op === targetDigits : String(o.customer || '').includes(loggedPhone); }).sort((a, b) => orderSortVal(b) - orderSortVal(a));
+      const matchingOrders = (storeData.orders || []).filter(o => {
+        if (currentUser && o.uid && o.uid === currentUser.uid) return true;
+        const op = normalizePhone(o.phone || '');
+        return op ? op === targetDigits : String(o.customer || '').includes(loggedPhone);
+      }).sort((a, b) => orderSortVal(b) - orderSortVal(a));
       if (!matchingOrders.length) { box.innerHTML = `<div style="color:var(--muted); text-align:center; padding:18px; background:var(--surface-soft); border-radius:10px;">لا توجد طلبات مسجلة للرقم ${escapeHtml(loggedPhone)} حتى الآن.</div>`; return; }
       box.innerHTML = matchingOrders.map(ord => {
         const payTxt = getPaymentBadgeText(ord);
@@ -1529,7 +1607,13 @@
         '<div class="modal-header"><h3 id="trackTitle" style="margin:0;"></h3><button type="button" class="btn-secondary" onclick="closeModal(\'trackModal\')">✕ إغلاق</button></div>' +
         '<div id="trackBody" style="flex:1;"></div></div></div>');
 
-      function mine() { const p = normalizePhone(loggedPhone); if (!p) return []; return (storeData.orders || []).filter(o => normalizePhone(o.phone || '') === p); }
+      function mine() {
+        const p = normalizePhone(loggedPhone);
+        return (storeData.orders || []).filter(o => {
+          if (currentUser && o.uid && o.uid === currentUser.uid) return true;
+          return p && normalizePhone(o.phone || '') === p;
+        });
+      }
       function railOf(o) { const d = o.type === 'DELIVERY'; return [{ key: 'NEW', label: 'بانتظار القبول' }, { key: 'PREPARING', label: 'قيد التحضير' }, { key: d ? 'OUT' : 'READY', label: d ? 'طلبك جايك بالطريق' : 'جاهز للاستلام' }]; }
       function stepsOf(o) {
         const d = o.type === 'DELIVERY';
@@ -1608,7 +1692,7 @@
       window.dismissTrack = function (id) { const d = ls(DKEY); if (d.indexOf(String(id)) < 0) d.push(String(id)); sv(DKEY, d); closeModal('trackModal'); window.renderTracker(); };
       window.onOrderSubmittedTrack = function (beforeIds, orderId) {
         const p = normalizePhone(loggedPhone);
-        const added = (storeData.orders || []).filter(o => beforeIds.indexOf(String(o.id)) < 0 && normalizePhone(o.phone || '') === p).sort((a, b) => orderSortVal(b) - orderSortVal(a))[0];
+        const added = (storeData.orders || []).filter(o => beforeIds.indexOf(String(o.id)) < 0 && ((currentUser && o.uid === currentUser.uid) || normalizePhone(o.phone || '') === p)).sort((a, b) => orderSortVal(b) - orderSortVal(a))[0];
         const targetId = added ? String(added.id) : String(orderId);
         const t = ls(TKEY); if (t.indexOf(targetId) < 0) { t.push(targetId); sv(TKEY, t); }
         closeModal('phoneHistoryModal'); window.renderTracker(); window.openTrack(targetId);
@@ -1662,6 +1746,7 @@
         currentUser = user; loggedPhone = user && user.email ? localFromE164(user.email.split('@')[0]) : '';
         if (loggedPhone) localStorage.setItem(LOGGED_PHONE_KEY, loggedPhone); else localStorage.removeItem(LOGGED_PHONE_KEY);
         applyAuthUI();
+        if (user) { fetchMyOrdersFromFirebase(); syncFromFirebase(); }
       });
     })();
   </script>
