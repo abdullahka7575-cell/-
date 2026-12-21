@@ -501,10 +501,11 @@
 
         <label class="field-label">طريقة الدفع</label>
         <select id="checkoutPayment">
-          <option value="طويق باي (حجز المبلغ حتى القبول)">دفع إلكتروني — طويق باي (يُحجز ويُخصم عند القبول)</option>
-          <option value="مدى / بطاقة عند الاستلام">شبكة / مدى عند الاستلام</option>
+          <option value="مدى / بطاقة عند الاستلام" selected>شبكة / مدى عند الاستلام</option>
           <option value="كاش عند الاستلام">كاش عند الاستلام</option>
           <option value="Apple Pay / تحويل">Apple Pay / تحويل بنكي</option>
+          <!-- يُفعّل بعد ربط بوابة الدفع: لا يُسجَّل أي طلب كمدفوع إلا بتأكيد من البوابة نفسها -->
+          <option value="دفع إلكتروني" disabled>دفع إلكتروني — قريباً</option>
         </select>
 
         <div class="summary-box" id="cartSummaryBox"></div>
@@ -654,7 +655,8 @@
     const AUTH_EMAIL_DOMAIN = 'phone.alrewaq.app';
 
     let storeData = FALLBACK_STORE;
-    let cart = JSON.parse(localStorage.getItem(CUSTOMER_CART_KEY) || '[]');
+    let cart = [];
+    try { const c = JSON.parse(localStorage.getItem(CUSTOMER_CART_KEY) || '[]'); if (Array.isArray(c)) cart = c.filter(x => x && x.itemId && Number(x.qty) > 0); } catch (e) {}
     let loggedPhone = localStorage.getItem(LOGGED_PHONE_KEY) || '';
     let orderMode = 'DELIVERY';
     let activeCategoryId = 'ALL';
@@ -663,7 +665,9 @@
     let modalSelections = {};
     let selectedDistrictName = 'الصفا';
     let currentUser = null, fbAuth = null, authMode = 'login';
-    let submittingOrder = false, quickSync = false, orderPutFailed = false, isSyncingRemote = false;
+    let submittingOrder = false, orderPutFailed = false, isSyncingRemote = false;
+    let lastStoreRev = null, lastFullSync = 0, pendingOrder = null;
+    const MAP_LOCATION_LABEL = 'موقع على الخريطة';
 
     const NATIVE_FETCH = window.fetch.bind(window);
 
@@ -699,18 +703,58 @@
     function tidyOptionTitle(t) {
       return String(t || '').replace(/\(.*?\)/g, '').replace(/^\s*(اختيار|اختر)\s+/, '').trim();
     }
-    function extractCurrentOpts() {
+    function choiceLabel(c) { return c ? (typeof c === 'string' ? c : String(c.label || '')) : ''; }
+    function optsFor(item, selections) {
       const out = [];
-      if (!currentProduct) return out;
-      toArr(currentProduct.optionGroups).forEach((g, gi) => {
-        const ch = toArr(g.choices);
-        const picked = (modalSelections[gi] || []).map(i => {
-          const c = ch[i];
-          return c ? (typeof c === 'string' ? c : c.label) : '';
-        }).filter(Boolean);
+      if (!item) return out;
+      toArr(item.optionGroups).forEach((g, gi) => {
+        const ch = toArr(g.choices), picked = (selections[gi] || []).map(i => choiceLabel(ch[i])).filter(Boolean);
         if (picked.length) out.push({ g: tidyOptionTitle(g.title) || 'خيار', v: picked.join('، ') });
       });
       return out;
+    }
+    // السعر يُحسب دائماً من المنيو الحالي ومن الخيارات المختارة
+    function priceFor(item, selections) {
+      let base = Number(item.price) || 0, hasPricedSelection = false;
+      toArr(item.optionGroups).forEach((g, gi) => {
+        const ch = toArr(g.choices);
+        (selections[gi] || []).forEach(i => {
+          const p = ch[i] && typeof ch[i] === 'object' ? (Number(ch[i].price) || 0) : 0;
+          if (p > 0) { if (g.priced && !hasPricedSelection) { base = p; hasPricedSelection = true; } else base += p; }
+        });
+      });
+      return base;
+    }
+    // يحوّل نص الخيارات إلى اختيارات فعلية، ويرجع null إذا لم تعد الخيارات موجودة أو نقص خيار إلزامي
+    function selectionsFromText(item, optionsText) {
+      const left = String(optionsText || '').split(' • ').map(s => s.trim()).filter(Boolean), sel = {};
+      let ok = true;
+      toArr(item.optionGroups).forEach((g, gi) => {
+        const labels = toArr(g.choices).map(c => choiceLabel(c).trim()), max = Number(g.maxSelect) || 1;
+        sel[gi] = [];
+        while (left.length && sel[gi].length < max) {
+          const i = labels.indexOf(left[0]);
+          if (i < 0 || sel[gi].includes(i)) break;
+          sel[gi].push(i); left.shift();
+        }
+        if (sel[gi].length < (Number(g.minSelect) || 0)) ok = false;
+      });
+      return ok && !left.length ? sel : null;
+    }
+    // يطابق السلة المحفوظة مع المنيو الحالي (الأسعار والتوفر)، ويرجع وصف ما تغيّر
+    function refreshCartFromMenu() {
+      const changes = [];
+      cart = cart.filter(c => {
+        const item = storeData.items.find(i => i && i.id === c.itemId);
+        if (!item || !isItemAvailable(item)) { changes.push(`«${c.name}» لم يعد متوفراً`); return false; }
+        const sel = selectionsFromText(item, c.optionsText);
+        if (!sel) { changes.push(`تغيّرت خيارات «${c.name}»، أضفه من جديد`); return false; }
+        const price = priceFor(item, sel);
+        if (price !== Number(c.unitPrice)) { changes.push(`سعر «${c.name}» أصبح ${price} ر.س`); c.unitPrice = price; }
+        return true;
+      });
+      if (changes.length) saveCart();
+      return changes;
     }
     function buildKitchenText(itemsCart) {
       return (itemsCart || []).map(c => {
@@ -811,7 +855,7 @@
 
     function isTimeWithinRange(openStr, closeStr) {
       if (!openStr || !closeStr) return true;
-      const now = new Date(), currentMins = now.getHours() * 60 + now.getMinutes();
+      const now = new Date(Date.now() + 3 * 3600000), currentMins = now.getUTCHours() * 60 + now.getUTCMinutes(); // توقيت السعودية
       const [oh, om] = openStr.split(':').map(Number), [ch, cm] = closeStr.split(':').map(Number);
       if ([oh, om, ch, cm].some(Number.isNaN)) return true;
       const openMins = oh * 60 + om, closeMins = ch * 60 + cm;
@@ -825,11 +869,11 @@
       const remoteSubItems = toArr(parsed.subItems);
       const remoteDistricts = toArr(parsed.districts);
       const remoteItems = toArr(parsed.items).sort((a, b) => (a._i ?? 1e9) - (b._i ?? 1e9));
-      const mergedSettings = { ...FALLBACK_STORE.settings, ...(parsed.settings || {}) };
+      const mergedSettings = { ...FALLBACK_STORE.settings, ...(parsed.settings || storeData.settings || {}) };
 
-      let storeOpen = parsed.storeOpen !== undefined ? Boolean(parsed.storeOpen) : FALLBACK_STORE.storeOpen;
-      let deliveryOpen = parsed.deliveryOpen !== undefined ? Boolean(parsed.deliveryOpen) : FALLBACK_STORE.deliveryOpen;
-      let pickupOpen = parsed.pickupOpen !== undefined ? Boolean(parsed.pickupOpen) : FALLBACK_STORE.pickupOpen;
+      let storeOpen = parsed.storeOpen !== undefined ? Boolean(parsed.storeOpen) : storeData.storeOpen;
+      let deliveryOpen = parsed.deliveryOpen !== undefined ? Boolean(parsed.deliveryOpen) : storeData.deliveryOpen;
+      let pickupOpen = parsed.pickupOpen !== undefined ? Boolean(parsed.pickupOpen) : storeData.pickupOpen;
 
       if (mergedSettings.storeAutoSchedule) storeOpen = isTimeWithinRange(mergedSettings.storeOpenTime, mergedSettings.storeCloseTime);
       if (mergedSettings.deliveryAutoSchedule) deliveryOpen = storeOpen && isTimeWithinRange(mergedSettings.deliveryOpenTime, mergedSettings.deliveryCloseTime);
@@ -843,13 +887,13 @@
       storeData = {
         ...FALLBACK_STORE, ...parsed, storeOpen, deliveryOpen, pickupOpen,
         nextOrderSeq: Math.max(Number(parsed.nextOrderSeq) || 0, Number(storeData.nextOrderSeq) || 0, FALLBACK_STORE.nextOrderSeq),
-        branch: { ...FALLBACK_STORE.branch, ...(parsed.branch || {}) },
-        delivery: { ...(FALLBACK_STORE.delivery || {}), ...(parsed.delivery || {}) },
+        branch: { ...FALLBACK_STORE.branch, ...(parsed.branch || storeData.branch || {}) },
+        delivery: { ...(FALLBACK_STORE.delivery || {}), ...(parsed.delivery || storeData.delivery || {}) },
         settings: mergedSettings,
-        categories: remoteCategories.length ? remoteCategories : FALLBACK_STORE.categories,
+        categories: remoteCategories.length ? remoteCategories : storeData.categories,
         subItems: remoteSubItems.length ? remoteSubItems : storeData.subItems,
-        items: remoteItems.length ? remoteItems : FALLBACK_STORE.items,
-        districts: remoteDistricts.length ? remoteDistricts : FALLBACK_STORE.districts,
+        items: remoteItems.length ? remoteItems : storeData.items,
+        districts: remoteDistricts.length ? remoteDistricts : storeData.districts,
         orders: Array.from(mergedOrdersMap.values())
       };
 
@@ -873,24 +917,33 @@
       populateDistrictSelects(); renderHeaderAndMode(); renderCategoriesAndMenu(); updateZoneBanner();
     }
 
-    async function safeGetJson(path) {
-      try {
-        const r = await fetch(`${FIREBASE_DB_URL}/${path}.json`, { cache: 'no-store' });
-        if (!r.ok) return null;
-        return await r.json();
-      } catch (e) { return null; }
+    async function getJson(path) {
+      const r = await fetch(`${FIREBASE_DB_URL}/${path}.json`, { cache: 'no-store' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
     }
+    async function safeGetJson(path) { try { return await getJson(path); } catch (e) { return null; } }
 
+    const STATUS_RANK = { NEW: 0, PREPARING: 1, READY: 2, OUT: 2, DONE: 3, REJECTED: 3 };
+    // سجل التتبع قد يتأخر عن الطلب نفسه، فلا نرجع بالحالة إلى الخلف
+    function applyTracking(o, tr) {
+      if (!o || !tr) return false;
+      let changed = false;
+      if (tr.status && tr.status !== o.status && (STATUS_RANK[tr.status] ?? -1) >= (STATUS_RANK[o.status] ?? 0) && STATUS_RANK[o.status] !== 3) { o.status = tr.status; changed = true; }
+      if (tr.assignedDriverName && tr.assignedDriverName !== o.assignedDriverName) { o.assignedDriverName = tr.assignedDriverName; changed = true; }
+      return changed;
+    }
     async function fetchMyOrdersFromFirebase() {
-      if (!currentUser || !currentUser.uid) return;
+      // ترجع أرقام الطلبات الموجودة في السحابة، أو null إذا تعذر السؤال
+      if (!currentUser || !currentUser.uid) return null;
       try {
         const token = await currentUser.getIdToken();
         const q = `${FIREBASE_DB_URL}/orders.json?orderBy=${encodeURIComponent('"uid"')}&equalTo=${encodeURIComponent('"' + currentUser.uid + '"')}&auth=${encodeURIComponent(token)}`;
         const res = await NATIVE_FETCH(q, { cache: 'no-store' });
-        if (!res.ok) return;
+        if (!res.ok) return null;
         const obj = await res.json();
         const serverOrders = toArr(obj);
-        if (!serverOrders.length) return;
+        if (!serverOrders.length) return new Set();
 
         const mergedMap = new Map();
         (storeData.orders || []).forEach(o => { if (o && o.id) mergedMap.set(String(o.id), o); });
@@ -904,57 +957,61 @@
         storeData.orders = Array.from(mergedMap.values());
         if (document.getElementById('phoneHistoryModal').classList.contains('open')) renderPhoneHistoryContent();
         if (typeof window.renderTracker === 'function') window.renderTracker();
-      } catch (e) {}
+        return new Set(serverOrders.map(o => String(o.id)));
+      } catch (e) { return null; }
+    }
+
+    const STORE_KEYS = ['storeOpen', 'deliveryOpen', 'pickupOpen', 'branch', 'delivery', 'settings', 'categories', 'subItems', 'items', 'districts'];
+    async function loadStoreFromCloud() {
+      const rs = await Promise.allSettled(STORE_KEYS.map(getJson)), snap = {}, failed = [];
+      STORE_KEYS.forEach((k, i) => {
+        if (rs[i].status === 'rejected') failed.push(k);
+        else if (rs[i].value !== null && rs[i].value !== undefined) snap[k] = rs[i].value;
+      });
+      applyStoreSnapshot(snap);
+      lastFullSync = Date.now();
+      return failed;
+    }
+    // الجدولة تتغير مع الوقت حتى لو لم يتغير شيء في السحابة
+    function refreshScheduledFlags() {
+      const s = storeData.settings || {}, before = [storeData.storeOpen, storeData.deliveryOpen, storeData.pickupOpen].join();
+      if (s.storeAutoSchedule) storeData.storeOpen = isTimeWithinRange(s.storeOpenTime, s.storeCloseTime);
+      if (s.deliveryAutoSchedule) storeData.deliveryOpen = storeData.storeOpen && isTimeWithinRange(s.deliveryOpenTime, s.deliveryCloseTime);
+      if (s.pickupAutoSchedule) storeData.pickupOpen = storeData.storeOpen && isTimeWithinRange(s.pickupOpenTime, s.pickupCloseTime);
+      if (before === [storeData.storeOpen, storeData.deliveryOpen, storeData.pickupOpen].join()) return;
+      renderHeaderAndMode(); renderCategoriesAndMenu();
+      if (document.getElementById('cartModal').classList.contains('open')) renderCartSummary();
     }
 
     async function syncFromFirebase() {
-      if (isSyncingRemote) return;
+      if (isSyncingRemote || submittingOrder) return;
       isSyncingRemote = true;
       try {
-        if (quickSync) {
-          if (currentUser) {
-            const n = Number(await safeGetJson('nextOrderSeq'));
-            if (n > 0) storeData.nextOrderSeq = Math.max(Number(storeData.nextOrderSeq) || 0, n);
-          }
-          return;
-        }
-        const keys = ['storeOpen', 'deliveryOpen', 'pickupOpen', 'branch', 'delivery', 'settings', 'categories', 'subItems', 'items', 'districts'];
-        if (currentUser) keys.push('nextOrderSeq');
-        const vals = await Promise.all(keys.map(k => safeGetJson(k)));
-        const snap = {};
-        keys.forEach((k, i) => { if (vals[i] !== null && vals[i] !== undefined) snap[k] = vals[i]; });
-        if (Object.keys(snap).length) applyStoreSnapshot(snap);
+        // المنيو يحوي صوراً كبيرة، فلا نعيد تنزيله إلا إذا تغيّر رقم الإصدار
+        const rev = await safeGetJson('meta/rev');
+        const age = Date.now() - lastFullSync;
+        if (!lastFullSync || age > (rev === null ? 60000 : 300000) || (rev !== null && rev !== lastStoreRev)) {
+          const failed = await loadStoreFromCloud();
+          lastStoreRev = rev;
+          if (failed.length) lastFullSync = Date.now() - (rev === null ? 0 : 240000); // إعادة المحاولة بعد دقيقة
+        } else refreshScheduledFlags();
 
         if (currentUser) {
-          await fetchMyOrdersFromFirebase();
-          const localOrders = loadLocalOrders();
-          if (localOrders.length) {
-            const updates = await Promise.all(localOrders.slice(0, 10).map(async o => {
-              const tr = await safeGetJson(`orderTracking/${encodeURIComponent(o.id)}`);
-              return (tr && tr.status) ? { id: String(o.id), status: tr.status, updatedAt: tr.updatedAt, assignedDriverName: tr.assignedDriverName } : null;
-            }));
-            let changed = false;
-            updates.forEach(u => {
-              if (!u) return;
-              const target = (storeData.orders || []).find(o => String(o.id) === u.id);
-              if (target && (target.status !== u.status || (u.assignedDriverName && target.assignedDriverName !== u.assignedDriverName))) {
-                target.status = u.status;
-                if (u.assignedDriverName) target.assignedDriverName = u.assignedDriverName;
-                saveLocalOrder(target);
-                changed = true;
-              }
-            });
-            if (changed) {
-              if (document.getElementById('phoneHistoryModal').classList.contains('open')) renderPhoneHistoryContent();
-              if (typeof window.renderTracker === 'function') window.renderTracker();
-            }
+          const inCloud = await fetchMyOrdersFromFirebase();
+          const watch = loadLocalOrders().filter(o => STATUS_RANK[o.status] !== 3 && !(inCloud && inCloud.has(String(o.id))) && (!o.uid || (currentUser && o.uid === currentUser.uid))).slice(0, 10);
+          let changed = false;
+          await Promise.all(watch.map(async o => {
+            const tr = await safeGetJson(`orderTracking/${encodeURIComponent(o.id)}`);
+            const target = (storeData.orders || []).find(x => String(x.id) === String(o.id)) || o;
+            if (applyTracking(target, tr)) { saveLocalOrder(target); changed = true; }
+          }));
+          if (changed) {
+            if (document.getElementById('phoneHistoryModal').classList.contains('open')) renderPhoneHistoryContent();
+            if (typeof window.renderTracker === 'function') window.renderTracker();
           }
         }
-      } finally {
-        isSyncingRemote = false;
-      }
+      } finally { isSyncingRemote = false; }
     }
-
     function populateDistrictSelects() {
       const list = getAllowedDistricts();
       const optionsHtml = list.map(d => {
@@ -1117,7 +1174,7 @@
               const label = typeof ch === 'string' ? ch : ch.label;
               const price = typeof ch === 'string' ? 0 : (Number(ch.price) || 0);
               const checked = selectedArr.includes(cIdx);
-              return `<label class="opt-choice ${checked ? 'selected' : ''}" onclick="toggleModalChoice(${gIdx}, ${cIdx}, ${isRadio}, ${Number(g.maxSelect) || 1})">
+              return `<label class="opt-choice ${checked ? 'selected' : ''}" onclick="event.preventDefault(); toggleModalChoice(${gIdx}, ${cIdx}, ${isRadio}, ${Number(g.maxSelect) || 1})">
                 <span><input type="${isRadio ? 'radio' : 'checkbox'}" ${checked ? 'checked' : ''} readonly />${escapeHtml(label)}</span>
                 ${price > 0 ? `<strong style="color:var(--maroon);">${price} ر.س</strong>` : ''}
               </label>`;
@@ -1128,7 +1185,8 @@
 
     function toggleModalChoice(gIdx, cIdx, isRadio, maxSelect) {
       const current = modalSelections[gIdx] || [];
-      if (isRadio) modalSelections[gIdx] = [cIdx];
+      const required = Number((toArr(currentProduct.optionGroups)[gIdx] || {}).minSelect) > 0;
+      if (isRadio) modalSelections[gIdx] = (current.includes(cIdx) && !required) ? [] : [cIdx];
       else if (current.includes(cIdx)) modalSelections[gIdx] = current.filter(i => i !== cIdx);
       else {
         if (current.length >= maxSelect) { showToast(`الحد الأقصى للاختيار في هذه المجموعة هو ${maxSelect}`); return; }
@@ -1137,23 +1195,7 @@
       renderModalOptions(); updateModalPrice();
     }
 
-    function getUnitConfiguredPrice() {
-      if (!currentProduct) return 0;
-      const groups = toArr(currentProduct.optionGroups);
-      let base = Number(currentProduct.price) || 0, hasPricedSelection = false;
-      groups.forEach((g, gIdx) => {
-        const choices = toArr(g.choices), picked = modalSelections[gIdx] || [];
-        picked.forEach(cIdx => {
-          const ch = choices[cIdx], chPrice = typeof ch === 'object' && ch ? (Number(ch.price) || 0) : 0;
-          if (chPrice > 0) {
-            if (g.priced && !hasPricedSelection) { base = chPrice; hasPricedSelection = true; }
-            else base += chPrice;
-          }
-        });
-      });
-      return base;
-    }
-
+    function getUnitConfiguredPrice() { return currentProduct ? priceFor(currentProduct, modalSelections) : 0; }
     function changeModalQty(delta) { modalQty = Math.max(1, modalQty + delta); document.getElementById('modalQtyVal').textContent = String(modalQty); updateModalPrice(); }
     function updateModalPrice() { document.getElementById('modalCalculatedPrice').textContent = String(getUnitConfiguredPrice() * modalQty); }
 
@@ -1169,7 +1211,7 @@
       cart.push({
         cartId: 'c-' + Date.now() + Math.random().toString(16).slice(2, 6),
         itemId: currentProduct.id, name: currentProduct.name,
-        optionsText: chosenLabels.join(' • '), opts: extractCurrentOpts(),
+        optionsText: chosenLabels.join(' • '), opts: optsFor(currentProduct, modalSelections),
         note, unitPrice: getUnitConfiguredPrice(), qty: modalQty
       });
       saveCart(); closeModal('productModal'); showToast(`تمت إضافة "${currentProduct.name}" إلى السلة`);
@@ -1231,10 +1273,10 @@
 
     function renderCartSummary() {
       const q = getDeliveryPricing();
-      const zone = getActiveDistrictObj();
+      const where = q.distKm ? q.distKm.toFixed(1) + ' كم' : (typeof window.getDeliveryMapQuote === 'function' ? '' : (getActiveDistrictObj() || {}).name || '');
       document.getElementById('cartSummaryBox').innerHTML = `
         <div class="summary-line"><span>مجموع الأصناف:</span><strong>${q.subTotal} ر.س</strong></div>
-        ${q.isDelivery ? `<div class="summary-line"><span>التوصيل (${escapeHtml((zone ? zone.name : '') + (q.distKm ? ' • ' + q.distKm.toFixed(1) + ' كم' : ''))}):</span><strong>${q.fee} ر.س</strong></div>` : ''}
+        ${q.isDelivery ? `<div class="summary-line"><span>التوصيل${where ? ` (${escapeHtml(where)})` : ''}:</span><strong>${q.fee} ر.س</strong></div>` : ''}
         <div class="summary-line" style="border-top:1px dashed var(--border); padding-top:6px; font-size:15px; color:var(--maroon);"><span>الإجمالي النهائي:</span><strong>${q.subTotal + q.fee} ر.س</strong></div>`;
 
       const warnEl = document.getElementById('minOrderWarning'), submitBtn = document.getElementById('submitOrderBtn');
@@ -1247,60 +1289,79 @@
       } else { warnEl.style.display = 'none'; submitBtn.disabled = false; }
     }
 
+    // سبب منع الطلب الآن، أو نص فارغ إذا كان مسموحاً
+    function orderBlockReason(q) {
+      if (!storeData.storeOpen || (q.isDelivery ? !storeData.deliveryOpen : !storeData.pickupOpen)) return 'عذراً، استقبال الطلبات مغلق حالياً.';
+      if (q.isDelivery && !q.ready) return q.msg || 'حدد موقع التوصيل على الخريطة';
+      if (q.isDelivery && q.subTotal < q.minOrder) return `الحد الأدنى للطلب هو ${q.minOrder} ر.س`;
+      return '';
+    }
+    async function finishOrder(order) {
+      // الطلب محفوظ الآن؛ أي فشل بعد هذه النقطة لا يعني إعادة الإرسال
+      pendingOrder = null;
+      const seq = Number(order.displayId) || 1001;
+      loggedPhone = order.phone; localStorage.setItem(LOGGED_PHONE_KEY, loggedPhone);
+      storeData.nextOrderSeq = Math.max(Number(storeData.nextOrderSeq) || 0, seq + 1);
+      storeData.orders = [order, ...(storeData.orders || []).filter(o => String(o.id) !== String(order.id))];
+      saveLocalOrder(order);
+      cart = []; saveCart(); closeModal('cartModal'); renderHeaderAndMode();
+      if (typeof window.onOrderSubmittedTrack === 'function') window.onOrderSubmittedTrack([], order.id);
+      else openPhoneHistoryModal();
+      showToast(`تم إرسال طلبك بنجاح! رقم الطلب #${seq}`);
+      try {
+        const next = Math.max(Number(await getJson('nextOrderSeq')) || 0, seq + 1);
+        await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
+      } catch (e) {}
+    }
+
     async function submitCustomerOrder() {
       if (!requireLogin()) return;
-      if (submittingOrder) return;
-
-      const isDelivery = orderMode === 'DELIVERY';
-      if (isDelivery && typeof window.isDeliveryMapReady === 'function' && !window.isDeliveryMapReady()) {
-        showToast(window.getDeliveryMapMsg() || 'حدد موقع التوصيل على الخريطة');
-        return;
-      }
-
+      if (submittingOrder || !cart.length) return;
       submittingOrder = true;
-      quickSync = true;
       orderPutFailed = false;
       const submitBtn = document.getElementById('submitOrderBtn');
       const prevBtnLabel = submitBtn ? submitBtn.textContent : '';
-      const cartBackup = JSON.stringify(cart);
       if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'جاري الإرسال...'; }
 
       try {
-        await syncFromFirebase();
+        // محاولة سابقة انقطع فيها الاتصال: ربما وصلت فعلاً
+        if (pendingOrder) {
+          const inCloud = await fetchMyOrdersFromFirebase();
+          if (inCloud && inCloud.has(pendingOrder.id)) { await finishOrder(pendingOrder); return; }
+        }
+        const failed = await loadStoreFromCloud();
+        if (failed.some(k => k !== 'branch' && k !== 'districts' && k !== 'categories')) { showToast('تعذر التأكد من الأسعار والتوفر، تأكد من الاتصال وأعد المحاولة'); return; }
+        const isDelivery = orderMode === 'DELIVERY';
+        const changes = refreshCartFromMenu();
+        if (changes.length) { renderCartModal(); alert('تحدّثت سلتك:\n• ' + changes.join('\n• ') + '\nراجع الإجمالي ثم اضغط إرسال مرة أخرى.'); return; }
+
+        const pricing = getDeliveryPricing(), blocked = orderBlockReason(pricing);
+        if (blocked) { renderCartSummary(); showToast(blocked); return; }
+
         const custName = document.getElementById('checkoutCustomerName').value.trim() || 'عميل الرواق';
         const custPhone = (document.getElementById('checkoutCustomerPhone').value || document.getElementById('quickPhone').value || loggedPhone || '').trim();
         const paymentMethod = document.getElementById('checkoutPayment').value;
         if (normalizePhone(custPhone).length < 9) { showToast('يرجى إدخال رقم الجوال (إلزامي)'); return; }
 
-        const pricing = getDeliveryPricing();
         let districtName = 'استلام من الفرع', mapLink = '', houseDetails = '', deliveryFee = 0, coords = null;
         if (isDelivery) {
-          const zone = getActiveDistrictObj();
-          if (!zone || zone.enabled === false) { showToast('يرجى اختيار حي متاح للتوصيل'); return; }
           mapLink = (document.getElementById('checkoutMapLink').value || document.getElementById('quickMapLink').value || '').trim();
           if (!mapLink) { showToast('موقع البيت على Google Maps إلزامي لطلبات التوصيل'); return; }
-          districtName = zone.name;
+          // مع خريطة الموقع لا يختار العميل حياً، فلا نسجل اسم حي غير صحيح
+          districtName = typeof window.getDeliveryMapQuote === 'function' ? MAP_LOCATION_LABEL : getActiveDistrictObj().name;
           deliveryFee = Number(pricing.fee) || 0;
           houseDetails = (document.getElementById('checkoutHouseDetails').value || document.getElementById('quickHouseDetails').value || '').trim();
           if (typeof window.getDeliveryMapCoords === 'function') coords = window.getDeliveryMapCoords();
         }
 
-        const subTotal = cart.reduce((s, c) => s + c.qty * c.unitPrice, 0), total = subTotal + deliveryFee;
-        const seqNum = Math.max(Number(storeData.nextOrderSeq) || 1001, 1001);
-        const nextSeq = seqNum + 1;
-        const randSuffix = Math.floor(100 + Math.random() * 900);
-        const orderId = `${seqNum}-${randSuffix}`;
+        const subTotal = pricing.subTotal, total = subTotal + deliveryFee;
+        const seqNum = Math.max(Number(await safeGetJson('nextOrderSeq')) || 0, Number(storeData.nextOrderSeq) || 0, 1001);
+        const orderId = `${seqNum}-${Math.floor(100 + Math.random() * 900)}`;
         const itemsLines = cart.map(c => `• ${c.qty}x ${c.name}${c.optionsText ? ` (${c.optionsText})` : ''}${c.note ? ` [ملاحظة: ${c.note}]` : ''}`).join('\n');
         const extraDeliveryInfo = isDelivery
           ? ` - ${districtName}${pricing.distKm ? ` (${pricing.distKm.toFixed(1)} كم)` : ''} | موقع قوقل ماب: ${mapLink}` + (houseDetails ? ` | التفاصيل: ${houseDetails}` : '')
           : ` - استلام من ${storeData.branch.name}`;
 
-        const isTuwaiq = paymentMethod.indexOf('طويق باي') > -1;
-        const paymentObj = isTuwaiq
-          ? { provider: 'tuwaiqpay', method: 'CARD_HOLD', status: 'AUTHORIZED', amount: total }
-          : { provider: 'manual', method: paymentMethod, status: 'UNPAID', amount: total };
-
-        const beforeIds = (storeData.orders || []).map(o => String(o.id));
         const newOrder = {
           id: orderId, displayId: String(seqNum), type: isDelivery ? 'DELIVERY' : 'PICKUP',
           customer: `${custName} (${custPhone})${extraDeliveryInfo} | الدفع: ${paymentMethod}`,
@@ -1308,51 +1369,27 @@
           deliveryCoords: coords, distanceKm: pricing.distKm || 0,
           itemsSummary: itemsLines, kitchen: buildKitchenText(cart),
           total, subtotal: subTotal, deliveryFee,
-          payment: paymentObj,
+          // كل الطلبات غير مدفوعة حتى تُربط بوابة الدفع وتؤكد هي التحصيل
+          payment: { provider: 'manual', method: paymentMethod, status: 'UNPAID', amount: total },
           status: 'NEW',
           uid: currentUser.uid,
           ts: Date.now(),
           createdAt: new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
         };
 
+        pendingOrder = newOrder;
         await fetch(`${FIREBASE_DB_URL}/orders/${encodeURIComponent(orderId)}.json`, {
           method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newOrder)
         });
-        if (orderPutFailed) {
-          cart = JSON.parse(cartBackup); saveCart();
-          closeModal('cartModal'); openCartModal();
-          showToast('تعذر إرسال الطلب، تأكد من الاتصال وأعد المحاولة');
-          return;
-        }
-
-        const remoteSeq = Number(await safeGetJson('nextOrderSeq')) || 0;
-        const monotonicNextSeq = Math.max(remoteSeq, nextSeq);
-        await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(monotonicNextSeq) });
-        await fetch(`${FIREBASE_DB_URL}/meta/rev.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Date.now()) });
-
-        loggedPhone = custPhone; localStorage.setItem(LOGGED_PHONE_KEY, loggedPhone);
-        storeData.nextOrderSeq = monotonicNextSeq;
-        storeData.orders = [newOrder, ...(storeData.orders || []).filter(o => String(o.id) !== String(orderId))];
-        saveLocalOrder(newOrder);
-        try { localStorage.setItem(SHARED_STATE_KEY, JSON.stringify(storeData)); } catch (e) {}
-        cart = []; saveCart(); closeModal('cartModal'); renderHeaderAndMode();
-
-        if (typeof window.onOrderSubmittedTrack === 'function') {
-          window.onOrderSubmittedTrack(beforeIds, orderId);
-        } else {
-          openPhoneHistoryModal();
-        }
-        showToast(`تم إرسال طلبك بنجاح! رقم الطلب #${seqNum}`);
+        if (orderPutFailed) { pendingOrder = null; showToast('تعذر إرسال الطلب، أعد المحاولة أو تواصل مع الفرع'); return; }
+        await finishOrder(newOrder);
       } catch (e) {
-        cart = JSON.parse(cartBackup); saveCart();
-        closeModal('cartModal'); openCartModal();
-        showToast('تعذر إرسال الطلب، تأكد من الاتصال وأعد المحاولة');
+        showToast('انقطع الاتصال أثناء الإرسال. اضغط إرسال مرة أخرى وسنتأكد أنه لم يصل مسبقاً');
       } finally {
-        quickSync = false; submittingOrder = false;
+        submittingOrder = false;
         if (submitBtn) { submitBtn.textContent = prevBtnLabel; submitBtn.disabled = false; }
       }
     }
-
     function openPhoneHistoryModal() {
       if (!requireLogin()) return;
       document.getElementById('loginPhoneInput').value = loggedPhone || '';
@@ -1374,7 +1411,7 @@
       const p = ord && ord.payment;
       if (!p) return '';
       if (p.provider === 'tuwaiqpay') {
-        if (p.status === 'AUTHORIZED') return 'طويق باي: محجوز بانتظار القبول';
+        if (p.status === 'AUTHORIZED') return 'طويق باي: لم يتأكد الدفع';
         if (p.status === 'CAPTURED') return 'طويق باي: تم الخصم';
         if (p.status === 'REFUNDED') return 'طويق باي: تم الاسترجاع';
       }
@@ -1386,50 +1423,26 @@
         const noteMatch = line.match(/\s*\[ملاحظة:\s*(.*?)\]\s*$/), note = noteMatch ? noteMatch[1].trim() : '';
         let rest = noteMatch ? line.slice(0, noteMatch.index).trim() : line;
         const qtyMatch = rest.match(/^(\d+)\s*[x×]\s+(.+)$/i), qty = qtyMatch ? Math.max(1, Number(qtyMatch[1]) || 1) : 1;
-        rest = qtyMatch ? qtyMatch[2].trim() : rest;
-        const optsMatch = rest.match(/^(.+?)\s*\(([^()]*)\)\s*$/);
-        return { qty, rawName: optsMatch ? optsMatch[1].trim() : rest, optionsText: optsMatch ? optsMatch[2].trim() : '', note };
+        if (qtyMatch) rest = qtyMatch[2].trim();
+        // أسماء الأصناف والخيارات قد تحوي أقواساً، لذلك نطابق اسم الصنف من المنيو أولاً
+        const item = storeData.items.filter(it => it && it.name && (rest === it.name.trim() || rest.startsWith(it.name.trim() + ' ('))).sort((a, b) => b.name.length - a.name.length)[0] || null;
+        const optionsText = item ? rest.slice(item.name.trim().length).trim().replace(/^\(/, '').replace(/\)$/, '').trim() : '';
+        return { qty, item, optionsText, note };
       });
     }
-
-    function findMatchingMenuItem(rawName) {
-      const cleanTarget = String(rawName || '').trim().toLowerCase();
-      if (!cleanTarget) return null;
-      const items = Array.isArray(storeData.items) ? storeData.items : [];
-      return items.find(it => String(it.name || '').trim().toLowerCase() === cleanTarget) ||
-        items.find(it => { const n = String(it.name || '').trim().toLowerCase(); return n.includes(cleanTarget) || cleanTarget.includes(n); }) || null;
-    }
-
-    function computeReorderUnitPrice(menuItem, optionsText) {
-      let base = Number(menuItem.price) || 0, hasPricedSelection = false;
-      const chosenParts = String(optionsText || '').split('•').map(s => s.trim()).filter(Boolean);
-      toArr(menuItem.optionGroups).forEach(g => {
-        toArr(g.choices).forEach(ch => {
-          const label = typeof ch === 'string' ? ch : ch.label, chPrice = typeof ch === 'object' ? (Number(ch.price) || 0) : 0;
-          if (chPrice > 0 && chosenParts.some(p => p === label || p.includes(label))) {
-            if (g.priced && !hasPricedSelection) { base = chPrice; hasPricedSelection = true; } else base += chPrice;
-          }
-        });
-      });
-      return base;
-    }
-
     function reorderPastOrder(orderId) {
       const ord = (storeData.orders || []).find(o => String(o.id) === String(orderId));
       if (!ord) { showToast('تعذر العثور على بيانات الطلب'); return; }
-      if (ord.type === 'DELIVERY' && storeData.deliveryOpen && ord.district) {
-        if (getAllowedDistricts().some(d => d.name === ord.district && d.enabled !== false)) { selectedDistrictName = ord.district; populateDistrictSelects(); updateZoneBanner(); }
-      }
       let addedCount = 0, unavailableCount = 0;
-      parseReorderLines(ord.itemsSummary).forEach(entry => {
-        const menuItem = findMatchingMenuItem(entry.rawName);
-        if (!menuItem || !isItemAvailable(menuItem)) { unavailableCount += 1; return; }
-        cart.push({ cartId: 'c-' + Date.now() + Math.random().toString(16).slice(2, 6), itemId: menuItem.id, name: menuItem.name, optionsText: entry.optionsText, note: entry.note, unitPrice: computeReorderUnitPrice(menuItem, entry.optionsText), qty: entry.qty });
+      parseReorderLines(ord.itemsSummary).forEach(({ item, optionsText, note, qty }) => {
+        const sel = item && isItemAvailable(item) ? selectionsFromText(item, optionsText) : null;
+        if (!sel) { unavailableCount += 1; return; }
+        cart.push({ cartId: 'c-' + Date.now() + Math.random().toString(16).slice(2, 6), itemId: item.id, name: item.name, optionsText, opts: optsFor(item, sel), note, unitPrice: priceFor(item, sel), qty });
         addedCount += 1;
       });
-      if (!addedCount) { showToast('الأصناف في هذا الطلب غير متوفرة حالياً'); return; }
+      if (!addedCount) { showToast('أصناف هذا الطلب غير متوفرة أو تغيّرت خياراتها، أضفها من المنيو'); return; }
       saveCart(); closeModal('phoneHistoryModal'); openCartModal();
-      showToast(unavailableCount > 0 ? `تمت إضافة ${addedCount} أصناف للسلة (وهناك ${unavailableCount} غير متوفر حالياً)` : 'تمت إضافة أصناف الطلب السابق إلى السلة');
+      showToast(unavailableCount > 0 ? `تمت إضافة ${addedCount} أصناف للسلة (وهناك ${unavailableCount} غير متوفر أو تغيّرت خياراته)` : 'تمت إضافة أصناف الطلب السابق إلى السلة');
     }
 
     function renderPhoneHistoryContent() {
@@ -1462,7 +1475,7 @@
     }
 
     // المصادقة
-    function localFromE164(p) { const d = String(p || '').replace(/\D/g, ''); return d.startsWith('966') ? '0' + d.slice(3) : d; }
+    function localFromE164(p) { const d = String(p || '').replace(/\D/g, ''), m = d.match(/^0*(?:966)+0?(5\d{8})$/); return m ? '0' + m[1] : d; }
     function toE164(raw) {
       let d = String(raw || '').replace(/[\s\-()]/g, '').replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 1632)).replace(/^\+/, '').replace(/^00/, '');
       if (d.startsWith('966')) d = d.slice(3); if (d.startsWith('0')) d = d.slice(1);
@@ -1510,6 +1523,7 @@
     async function submitAuthForm(ev) {
       ev.preventDefault(); showAuthError('');
       const e164 = toE164(document.getElementById('authPhone').value);
+      if (!fbAuth) return showAuthError('تعذر تحميل خدمة الدخول، حدّث الصفحة');
       if (!e164) return showAuthError('أدخل رقم جوال سعودي صحيح (مثال: 05xxxxxxxx)');
       const pass = document.getElementById('authPass').value;
       if (pass.length < 6) return showAuthError('كلمة المرور 6 أحرف أو أرقام على الأقل');
@@ -1530,7 +1544,10 @@
         const c = e && e.code || '';
         const m = c === 'auth/email-already-in-use' ? 'هذا الرقم مسجل مسبقاً، اختر تسجيل دخول'
           : (c === 'auth/wrong-password' || c === 'auth/user-not-found' || c === 'auth/invalid-credential') ? 'رقم الجوال أو كلمة المرور غير صحيحة'
-          : (e && e.message) || 'تعذر إتمام العملية';
+          : c === 'auth/too-many-requests' ? 'محاولات كثيرة، انتظر قليلاً ثم أعد المحاولة'
+          : c === 'auth/network-request-failed' ? 'تعذر الاتصال بالإنترنت'
+          : c === 'auth/weak-password' ? 'كلمة المرور ضعيفة، اختر كلمة أقوى'
+          : 'تعذر إتمام العملية، أعد المحاولة';
         showAuthError(m);
       } finally { btn.disabled = false; }
     }
@@ -1542,7 +1559,7 @@
       fbAuth.onAuthStateChanged(u => {
         currentUser = u;
         if (u && u.email && u.email.endsWith('@' + AUTH_EMAIL_DOMAIN)) {
-          loggedPhone = localFromE164('966' + u.email.split('@')[0]);
+          loggedPhone = localFromE164(u.email.split('@')[0]);
           localStorage.setItem(LOGGED_PHONE_KEY, loggedPhone);
         } else { loggedPhone = ''; localStorage.removeItem(LOGGED_PHONE_KEY); }
         applyAuthUI();
@@ -1562,7 +1579,8 @@
     })();
 
     readLocalStore(); updateCartBadges(); syncFromFirebase();
-    setInterval(syncFromFirebase, 6000);
+    setInterval(() => { if (!document.hidden) syncFromFirebase(); }, 6000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) syncFromFirebase(); });
     window.addEventListener('storage', e => { if (e.key === SHARED_STATE_KEY || e.key === LEGACY_STATE_KEY) readLocalStore(); });
   </script>
 
@@ -1570,8 +1588,9 @@
   <script>
   (function () {
     var D = { perKm: 2, minFee: 10, maxKm: 30, minOrder: 30, lat: 21.5833, lng: 39.2083 };
-    var map, pin, circle, line, picked, ok = false, msg = 'حدّد موقع التوصيل على الخريطة', distKm = 0, fee = 0;
+    var map, pin, circle, line, picked, ok = false, msg = 'حدّد موقع التوصيل على الخريطة', distKm = 0, fee = 0, cfgKey = '';
     function cfg() { return Object.assign({}, D, storeData.delivery || {}); }
+    function num(v, d) { return v !== '' && v !== null && v !== undefined && isFinite(v) ? Number(v) : d; } // الصفر قيمة صحيحة
     function km(a, b) {
       var R = 6371, p = Math.PI / 180, dLat = (b.lat - a.lat) * p, dLng = (b.lng - a.lng) * p;
       var x = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * p) * Math.cos(b.lat * p) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
@@ -1581,14 +1600,16 @@
       var c = cfg(), o = { lat: Number(c.lat) || D.lat, lng: Number(c.lng) || D.lng };
       picked = { lat: +lat, lng: +lng };
       distKm = km(o, picked);
-      fee = Math.max(Number(c.minFee) || D.minFee, Math.ceil(distKm) * (Number(c.perKm) || D.perKm));
+      fee = Math.max(num(c.minFee, D.minFee), Math.ceil(distKm) * num(c.perKm, D.perKm));
       ok = distKm <= (Number(c.maxKm) || D.maxKm);
       msg = ok ? '' : 'خارج نطاق التوصيل (الحد ' + c.maxKm + ' كم).';
-      if (!pin) pin = L.circleMarker([picked.lat, picked.lng], { radius: 9, color: '#fff', weight: 2, fillColor: '#6e1c22', fillOpacity: 1 }).addTo(map);
-      else pin.setLatLng([picked.lat, picked.lng]);
-      if (line) map.removeLayer(line);
-      line = L.polyline([[o.lat, o.lng], [picked.lat, picked.lng]], { color: '#6e1c22', dashArray: '5,6', weight: 2 }).addTo(map);
-      if (pan) map.panTo([picked.lat, picked.lng]);
+      if (map) {
+        if (!pin) pin = L.circleMarker([picked.lat, picked.lng], { radius: 9, color: '#fff', weight: 2, fillColor: '#6e1c22', fillOpacity: 1 }).addTo(map);
+        else pin.setLatLng([picked.lat, picked.lng]);
+        if (line) map.removeLayer(line);
+        line = L.polyline([[o.lat, o.lng], [picked.lat, picked.lng]], { color: '#6e1c22', dashArray: '5,6', weight: 2 }).addTo(map);
+        if (pan) map.panTo([picked.lat, picked.lng]);
+      }
       var link = 'https://maps.google.com/?q=' + picked.lat.toFixed(6) + ',' + picked.lng.toFixed(6);
       syncCustomerFields('mapLink', link);
       paint();
@@ -1611,6 +1632,12 @@
     }
     function drawOrigin() {
       var c = cfg(), o = [Number(c.lat) || D.lat, Number(c.lng) || D.lng];
+      cfgKey = JSON.stringify(c);
+      if (!window.L) { // تعذر تحميل الخريطة: يبقى زر «موقعي الحالي» يعمل
+        document.getElementById('deliveryMap').style.display = 'none';
+        if (picked) setPin(picked.lat, picked.lng, false); else paint();
+        return;
+      }
       if (!map) {
         map = L.map('deliveryMap').setView(o, 12);
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(map);
@@ -1629,12 +1656,15 @@
       var m = document.createElement('div'); m.id = 'deliveryMap'; box.insertBefore(m, document.getElementById('quickZoneBanner'));
     }
     var df = document.getElementById('deliveryFields');
-    if (df) Array.prototype.forEach.call(df.children, function (el) { if (el.querySelector('#modalDistrictSelect,#checkoutMapLink')) el.style.display = 'none'; });
+    if (df) ['modalDistrictSelect', 'checkoutMapLink'].forEach(function (id) { // الحقل وعنوانه: الموقع يُؤخذ من الخريطة
+      var el = document.getElementById(id); if (!el) return;
+      el.style.display = 'none'; if (el.previousElementSibling) el.previousElementSibling.style.display = 'none';
+    });
     window.locateMe = function () {
       if (!navigator.geolocation) return showToast('المتصفح لا يدعم تحديد الموقع');
       navigator.geolocation.getCurrentPosition(function (p) { setPin(p.coords.latitude, p.coords.longitude, true); }, function () { showToast('تعذر الوصول للموقع، اضغط على الخريطة'); }, { enableHighAccuracy: true, timeout: 10000 });
     };
-    window.updateZoneBanner = function () { if (!map) return; drawOrigin(); };
+    window.updateZoneBanner = function () { if (JSON.stringify(cfg()) !== cfgKey) drawOrigin(); else paint(); };
     window.getDeliveryMapQuote = function () {
       var c = cfg();
       return {
@@ -1648,7 +1678,7 @@
     window.getDeliveryMapCoords = function () { return picked ? Object.assign({}, picked) : null; };
     window.isDeliveryMapReady = function () { return Boolean(picked && ok); };
     window.getDeliveryMapMsg = function () { return msg; };
-    window.onStoreMapCfgSync = function () { if (map) drawOrigin(); };
+    window.onStoreMapCfgSync = window.updateZoneBanner;
     window.onDeliveryMapResize = function () { if (map) setTimeout(function () { map.invalidateSize(); }, 80); };
     drawOrigin();
   })();
@@ -1702,9 +1732,9 @@
       var tr = await safeGetJson('orderTracking/' + encodeURIComponent(activeId));
       if (!tr || !tr.status) return;
       var list = loadLocalOrders(), hit = false;
-      list.forEach(function (o) { if (String(o.id) === String(activeId)) { o.status = tr.status; if (tr.assignedDriverName) o.assignedDriverName = tr.assignedDriverName; hit = true; } });
-      if (hit) localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(list));
-      (storeData.orders || []).forEach(function (o) { if (String(o.id) === String(activeId)) { o.status = tr.status; if (tr.assignedDriverName) o.assignedDriverName = tr.assignedDriverName; } });
+      list.forEach(function (o) { if (String(o.id) === String(activeId) && applyTracking(o, tr)) hit = true; });
+      if (hit) try { localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(list)); } catch (e) {}
+      (storeData.orders || []).forEach(function (o) { if (String(o.id) === String(activeId)) applyTracking(o, tr); });
       renderTracker();
     }
     window.openTrackModal = function (id) {
