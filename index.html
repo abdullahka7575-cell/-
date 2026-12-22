@@ -24,17 +24,16 @@
 
     .hero { background:#780f16; color:#fff; position:relative; overflow:hidden; }
     .topbar { position:relative; z-index:2; display:flex; align-items:center; justify-content:space-between; gap:10px; padding-block:12px; }
-    .brand { display:flex; align-items:center; gap:10px; font:700 17px/1.2 var(--head); }
+    .brand { white-space:nowrap; display:flex; align-items:center; gap:10px; font:700 17px/1.2 var(--head); }
     .brand img { width:46px; height:46px; border-radius:50%; border:2px solid var(--gold-bright); }
     .top-actions { display:flex; gap:8px; }
     .top-actions button { display:flex; align-items:center; gap:7px; min-height:44px; padding:0 14px; border-radius:99px; background:rgba(58,4,9,.72); color:#fff; font-size:14px; }
-    .hero-body { position:relative; z-index:1; min-height:250px; padding-block:14px 74px; display:flex; flex-direction:column; justify-content:center; }
-    .hero-body > div { max-width:54%; }
-    .hero h1 { font-size:clamp(27px,7.4vw,54px); line-height:1.3; }
+    .hero-body { position:relative; z-index:1; padding-block:4px calc(56.6vw + 58px); }
+    .hero h1 { font-size:clamp(22px,6.7vw,28px); line-height:1.3; }
     .hero p { margin:8px 0 0; font-size:14px; opacity:.88; }
     .status-badges { margin-top:12px; font-size:13px; font-weight:500; display:flex; align-items:center; gap:8px; }
     .dot { width:9px; height:9px; border-radius:50%; background:#5fd08a; flex:none; } .dot.off { background:#ffb4a8; }
-    .hero-img { position:absolute; z-index:0; left:-24%; top:50%; width:min(92vw,400px); transform:translateY(-52%); -webkit-mask:radial-gradient(closest-side,#000 82%,transparent); mask:radial-gradient(closest-side,#000 82%,transparent); }
+    .hero-img { position:absolute; z-index:0; left:10px; bottom:58px; width:calc(100% - 20px); height:auto; }
 
     .order-panel { position:relative; z-index:3; margin-top:-50px; background:#fff; border-radius:20px; padding:10px; box-shadow:0 10px 34px rgba(60,8,12,.16); }
     .mode-switcher { display:grid; grid-template-columns:1fr 1fr; gap:4px; background:var(--surface-soft); border-radius:13px; padding:4px; }
@@ -130,10 +129,11 @@
     .track-dot { width:26px; height:26px; border-radius:50%; background:#e6d8d8; color:var(--text); display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:bold; flex-shrink:0; z-index:1; } .track-step.done .track-dot { background:#1e7a43; color:#fff; } .track-step.cur .track-dot { background:var(--maroon); color:#fff; }
     .track-step:not(:last-child)::before { content:''; position:absolute; right:12px; top:26px; bottom:0; width:2px; background:#e6d8d8; } .track-step.done:not(:last-child)::before { background:#1e7a43; } .track-step.pending { opacity:.6; }
 
+    @media (max-width:375px) { .brand { font-size:15px; gap:8px; } .top-actions button { padding:0 11px; } }
     @media (min-width:760px) {
       .modal-backdrop { align-items:center; padding:20px; } .modal-box { border-radius:24px; }
-      .hero-body { min-height:400px; padding-block:20px 100px; } .hero p,.status-badges { font-size:17px; }
-      .hero-img { width:min(50vw,560px); left:max(0px,calc(50% - 600px)); transform:translateY(-50%); }
+      .hero-body { min-height:420px; padding-block:20px 90px; display:flex; align-items:center; } .hero-body > div { width:40%; } .hero h1 { font-size:clamp(32px,4vw,52px); } .hero p,.status-badges { font-size:17px; }
+      .hero-img { width:min(54vw,670px); left:max(8px,calc(50% - 600px)); bottom:auto; top:calc(50% + 8px); transform:translateY(-50%); }
       .order-panel { display:grid; grid-template-columns:360px 1fr; align-items:center; gap:14px; padding:14px; } .addr-row { margin:0; }
       .cat-section h2 { font-size:26px; } .cat-section { padding-top:36px; }
       #menuContainer { display:grid; grid-template-columns:1fr 1fr; column-gap:22px; } .cat-section { grid-column:1/-1; } .cat-section.half,.cat-section.one { grid-column:auto; }
@@ -162,7 +162,7 @@
         <div class="status-badges" id="headerBadges"></div>
       </div>
     </div>
-    <img class="hero-img" src="hero.webp" alt="بوكس الرواق: ورق عنب وملفوف وكبة ومنتو" width="1000" height="1000" />
+    <img class="hero-img" src="hero.webp" alt="ورق عنب وملفوف وكبة ومنتو من الرواق العنابي" width="1300" height="737" />
   </header>
 
   <div class="container">
