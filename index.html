@@ -616,6 +616,33 @@
       return openMins < closeMins ? (currentMins >= openMins && currentMins < closeMins) : (currentMins >= openMins || currentMins < closeMins);
     }
 
+    // إذا انقطع جهاز الكاشير عن الشبكة لا أحد يستقبل الطلب، فيظهر المطعم مغلقاً حتى يعود
+    const PANEL_TIMEOUT = 120000;
+    let panelDown = false, clockSkew = null, clockAt = 0;
+    function effectiveFlags(raw, s) {
+      let { storeOpen, deliveryOpen, pickupOpen } = raw;
+      if (s.storeAutoSchedule) storeOpen = isTimeWithinRange(s.storeOpenTime, s.storeCloseTime);
+      if (s.deliveryAutoSchedule) deliveryOpen = storeOpen && isTimeWithinRange(s.deliveryOpenTime, s.deliveryCloseTime);
+      if (s.pickupAutoSchedule) pickupOpen = storeOpen && isTimeWithinRange(s.pickupOpenTime, s.pickupCloseTime);
+      return panelDown ? { storeOpen: false, deliveryOpen: false, pickupOpen: false } : { storeOpen, deliveryOpen, pickupOpen };
+    }
+    // ساعة جوال العميل قد تكون خاطئة، فنقيس الفرق عن ساعة الخادم
+    async function syncClock() {
+      if (clockSkew !== null && Date.now() - clockAt < 600000) return;
+      try {
+        const r = await NATIVE_FETCH(`logo.png?t=${Date.now()}`, { method: 'HEAD', cache: 'no-store' }), t = Date.parse(r.headers.get('date'));
+        if (t) { clockSkew = t - Date.now(); clockAt = Date.now(); }
+      } catch (e) {}
+    }
+    async function checkPanel() {
+      const s = storeData.settings || {}; let down = false;
+      if (s.panelGuard) {
+        const [seen] = await Promise.all([safeGetJson('settings/panelSeen'), syncClock()]);
+        if (!Number(seen)) return; // تعذر السؤال: نبقى على آخر حالة معروفة
+        down = Date.now() + (clockSkew || 0) - Number(seen) > PANEL_TIMEOUT;
+      }
+      panelDown = down; refreshScheduledFlags();
+    }
     function applyStoreSnapshot(parsed) {
       if (!parsed || typeof parsed !== 'object') return;
       const remoteCategories = toArr(parsed.categories);
@@ -628,9 +655,8 @@
       let deliveryOpen = parsed.deliveryOpen !== undefined ? Boolean(parsed.deliveryOpen) : storeData.deliveryOpen;
       let pickupOpen = parsed.pickupOpen !== undefined ? Boolean(parsed.pickupOpen) : storeData.pickupOpen;
 
-      if (mergedSettings.storeAutoSchedule) storeOpen = isTimeWithinRange(mergedSettings.storeOpenTime, mergedSettings.storeCloseTime);
-      if (mergedSettings.deliveryAutoSchedule) deliveryOpen = storeOpen && isTimeWithinRange(mergedSettings.deliveryOpenTime, mergedSettings.deliveryCloseTime);
-      if (mergedSettings.pickupAutoSchedule) pickupOpen = storeOpen && isTimeWithinRange(mergedSettings.pickupOpenTime, mergedSettings.pickupCloseTime);
+      const rawFlags = { storeOpen, deliveryOpen, pickupOpen };
+      ({ storeOpen, deliveryOpen, pickupOpen } = effectiveFlags(rawFlags, mergedSettings));
 
       const mergedOrdersMap = new Map();
       loadLocalOrders().forEach(o => { if (o && o.id) mergedOrdersMap.set(String(o.id), o); });
@@ -638,7 +664,7 @@
       toArr(parsed.orders).forEach(o => { if (o && o.id) mergedOrdersMap.set(String(o.id), { ...mergedOrdersMap.get(String(o.id)), ...o }); });
 
       storeData = {
-        ...FALLBACK_STORE, ...parsed, storeOpen, deliveryOpen, pickupOpen,
+        ...FALLBACK_STORE, ...parsed, rawFlags, storeOpen, deliveryOpen, pickupOpen,
         nextOrderSeq: Math.max(Number(parsed.nextOrderSeq) || 0, Number(storeData.nextOrderSeq) || 0, FALLBACK_STORE.nextOrderSeq),
         branch: { ...FALLBACK_STORE.branch, ...(parsed.branch || storeData.branch || {}) },
         delivery: { ...(FALLBACK_STORE.delivery || {}), ...(parsed.delivery || storeData.delivery || {}) },
@@ -728,9 +754,7 @@
     // الجدولة تتغير مع الوقت حتى لو لم يتغير شيء في السحابة
     function refreshScheduledFlags() {
       const s = storeData.settings || {}, before = [storeData.storeOpen, storeData.deliveryOpen, storeData.pickupOpen].join();
-      if (s.storeAutoSchedule) storeData.storeOpen = isTimeWithinRange(s.storeOpenTime, s.storeCloseTime);
-      if (s.deliveryAutoSchedule) storeData.deliveryOpen = storeData.storeOpen && isTimeWithinRange(s.deliveryOpenTime, s.deliveryCloseTime);
-      if (s.pickupAutoSchedule) storeData.pickupOpen = storeData.storeOpen && isTimeWithinRange(s.pickupOpenTime, s.pickupCloseTime);
+      Object.assign(storeData, effectiveFlags(storeData.rawFlags || storeData, s));
       if (before === [storeData.storeOpen, storeData.deliveryOpen, storeData.pickupOpen].join()) return;
       renderHeaderAndMode(); renderCategoriesAndMenu();
       if (document.getElementById('cartModal').classList.contains('open')) renderCartSummary();
@@ -748,6 +772,7 @@
           lastStoreRev = rev;
           if (failed.length) lastFullSync = Date.now() - (rev === null ? 0 : 1740000); // إعادة المحاولة بعد دقيقة
         } else refreshScheduledFlags();
+        await checkPanel();
 
         if (currentUser) {
           const inCloud = await fetchMyOrdersFromFirebase();
@@ -837,7 +862,7 @@
           + row(storeData.pickupOpen, storeData.pickupOpen ? `الاستلام متاح، ${escapeHtml(s.pickupDuration || '15 - 20 دقيقة')}` : 'الاستلام متوقف حالياً')
         : row(false, '<strong>المطعم مغلق الآن</strong>');
       document.body.classList.toggle('is-closed', !open);
-      document.getElementById('closedReopen').textContent = !storeData.storeOpen && s.storeAutoSchedule && s.storeOpenTime ? `نستقبل الطلبات من الساعة ${formatClock(s.storeOpenTime)}` : 'ما نستقبل طلبات حالياً، تقدر تتصفح المنيو';
+      document.getElementById('closedReopen').textContent = panelDown ? 'انقطع اتصال المطعم مؤقتاً، جرّب بعد شوي' : !storeData.storeOpen && s.storeAutoSchedule && s.storeOpenTime ? `نستقبل الطلبات من الساعة ${formatClock(s.storeOpenTime)}` : 'ما نستقبل طلبات حالياً، تقدر تتصفح المنيو';
       if (!open) { ['productModal', 'cartModal', 'addressModal'].forEach(closeModal); }
       const btnDel = document.getElementById('btnModeDelivery'), btnPick = document.getElementById('btnModePickup');
       btnDel.disabled = !storeData.storeOpen || !storeData.deliveryOpen;
@@ -1191,6 +1216,7 @@
           if (inCloud && inCloud.has(pendingOrder.id)) { await finishOrder(pendingOrder); return; }
         }
         const failed = await loadStoreFromCloud();
+        await checkPanel();
         if (failed.some(k => k !== 'branch' && k !== 'districts' && k !== 'categories')) { showToast('تعذر التأكد من الأسعار والتوفر، تأكد من الاتصال وأعد المحاولة'); return; }
         const isDelivery = orderMode === 'DELIVERY';
         const changes = refreshCartFromMenu();
