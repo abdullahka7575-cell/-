@@ -114,6 +114,7 @@
     .block-title { font:700 16px/1.5 var(--head); margin:20px 0 10px; }
     .pay { display:flex; align-items:center; gap:12px; min-height:52px; border-bottom:1px solid var(--border); cursor:pointer; font-weight:500; } .pay.off { color:#9b8a88; cursor:not-allowed; }
     .coupon { display:flex; gap:8px; align-items:center; } .coupon[hidden],.coupon-msg[hidden] { display:none; } .coupon input { flex:1; min-width:0; margin:0; } .coupon button { flex:none; min-height:48px; padding:0 20px; } .coupon.on { justify-content:space-between; background:#e2f3e8; color:#14613a; border-radius:14px; padding:8px 14px; font-weight:500; } .coupon.on button { min-height:44px; } .coupon-msg { color:#a32020; font-size:14px; font-weight:500; margin-top:8px; }
+    .pay-now { background:#fff7e3; border:2px solid var(--gold-bright); border-radius:18px; padding:16px; margin:10px 0 14px; display:grid; gap:10px; } .pay-now strong { font:700 16px/1.5 var(--head); color:var(--maroon); } .pay-now span { font-size:14px; color:var(--muted); } .pay-now button { min-height:50px; font-size:16px; } .pay-top { display:flex; justify-content:space-between; align-items:center; gap:10px; } .pay-top b { font:700 24px/1.2 var(--head); font-variant-numeric:tabular-nums; } .pay-now .pay-over { display:none; color:#a32020; font-weight:700; } .pay-now.over button,.pay-now.over .pay-hint { display:none; } .pay-now.over .pay-over { display:block; } .pay-now.done { background:#e2f3e8; border-color:#1a7a43; } .pay-now.done strong { color:#14613a; }
     .summary-box { background:var(--surface-soft); border-radius:14px; padding:14px; margin:16px 0 12px; font-size:14px; } .summary-line { display:flex; justify-content:space-between; margin-bottom:6px; } .summary-line:last-child { margin:0; }
     .history-card { border:1px solid var(--border); border-radius:16px; padding:14px; margin-bottom:10px; }
     .zone-banner { margin:12px 0; padding:11px 14px; border-radius:12px; border:1px solid; font-size:14px; font-weight:500; }
@@ -715,12 +716,37 @@
     }
     async function safeGetJson(path) { try { return await getJson(path); } catch (e) { return null; } }
 
-    const STATUS_RANK = { NEW: 0, PREPARING: 1, READY: 2, OUT: 2, DONE: 3, REJECTED: 3 };
+    // الدفع الإلكتروني بعد قبول المطعم. يُفعّل (true) بعد ربط بوابة الدفع وتجهيز startOnlinePayment
+    const ONLINE_PAY = false, PAY_WINDOW = 600000;
+    function isOnlineOrder(o) { return Boolean(o && o.payment && o.payment.method === 'دفع إلكتروني' && Number(o.total) > 0); }
+    function isPaidOrder(o) { return Boolean(o && o.payment && o.payment.status === 'CAPTURED'); }
+    function paySecondsLeft(until) { return Math.max(0, Math.ceil((until - Date.now() - (clockSkew || 0)) / 1000)); }
+    function paintPayClocks() {
+      document.querySelectorAll('[data-pay-until]').forEach(el => {
+        const s = paySecondsLeft(Number(el.dataset.payUntil)), box = el.closest('.pay-now');
+        el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        if (box) box.classList.toggle('over', !s);
+      });
+    }
+    setInterval(paintPayClocks, 1000);
+    async function startOnlinePayment(id) { showToast('الدفع الإلكتروني غير متاح حالياً'); }
+    async function switchToCash(id) {
+      if (!confirm('تبي تدفع كاش عند الاستلام؟ بيبدأ المطعم تجهيز طلبك.')) return;
+      try {
+        const token = await currentUser.getIdToken();
+        const r = await NATIVE_FETCH(`${FIREBASE_DB_URL}/orders/${encodeURIComponent(id)}/switchCash.json?auth=${encodeURIComponent(token)}`, { method: 'PUT', body: 'true' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        (storeData.orders || []).forEach(o => { if (String(o.id) === String(id)) { o.switchCash = true; saveLocalOrder(o); } });
+        window.renderTracker(); showToast('تم، بلّغنا المطعم أن الدفع كاش');
+      } catch (e) { showToast('تعذر التحويل، أعد المحاولة أو تواصل مع المطعم'); }
+    }
+    const STATUS_RANK = { NEW: 0, AWAITING: 0.5, PREPARING: 1, READY: 2, OUT: 2, DONE: 3, REJECTED: 3 };
     // سجل التتبع قد يتأخر عن الطلب نفسه، فلا نرجع بالحالة إلى الخلف
     function applyTracking(o, tr) {
       if (!o || !tr) return false;
       let changed = false;
       if (tr.status && tr.status !== o.status && (STATUS_RANK[tr.status] ?? -1) >= (STATUS_RANK[o.status] ?? 0) && STATUS_RANK[o.status] !== 3) { o.status = tr.status; changed = true; }
+      ['payAskedAt', 'rejectReason'].forEach(k => { if (tr[k] && tr[k] !== o[k]) { o[k] = tr[k]; changed = true; } });
       if (tr.assignedDriverName && tr.assignedDriverName !== o.assignedDriverName) { o.assignedDriverName = tr.assignedDriverName; changed = true; }
       return changed;
     }
@@ -1088,7 +1114,8 @@
 
     function cartImg(c) { const it = storeData.items.find(i => i && i.id === c.itemId); return it && it.image ? `<img src="${escapeHtml(it.image)}" alt="" />` : ''; }
     function renderPayList() {
-      const sel = document.getElementById('checkoutPayment');
+      const sel = document.getElementById('checkoutPayment'), online = sel.options[2];
+      if (ONLINE_PAY) { online.disabled = false; online.textContent = 'دفع إلكتروني، تدفع بعد ما يقبل المطعم طلبك'; }
       document.getElementById('payList').innerHTML = [...sel.options].map((o, i) => `<label class="pay ${o.disabled ? 'off' : ''}"><input type="radio" name="payChoice" ${o.selected ? 'checked' : ''} ${o.disabled ? 'disabled' : ''} onchange="document.getElementById('checkoutPayment').selectedIndex = ${i}" />${escapeHtml(o.textContent)}</label>`).join('');
     }
     function renderCartModal() {
@@ -1298,7 +1325,7 @@
           total, subtotal: subTotal, deliveryFee,
           ...(discount > 0 ? { discount, coupon: { code: coupon.code, type: coupon.type, value: Number(coupon.value), target: coupon.target } } : {}),
           // كل الطلبات غير مدفوعة حتى تُربط بوابة الدفع وتؤكد هي التحصيل
-          payment: { provider: 'manual', method: paymentMethod, status: 'UNPAID', amount: total },
+          payment: { provider: paymentMethod === 'دفع إلكتروني' ? 'online' : 'manual', method: paymentMethod, status: 'UNPAID', amount: total },
           status: 'NEW',
           uid: currentUser.uid,
           ts: Date.now(),
@@ -1332,7 +1359,7 @@
     }
 
     function getStatusText(status) {
-      return ({ NEW: 'بانتظار قبول المطعم', PREPARING: 'قيد التحضير في المطبخ', READY: 'جاهز للاستلام من الفرع', OUT: 'خرج مع المندوب', DONE: 'تم التسليم بنجاح', REJECTED: 'مرفوض' })[status] || status;
+      return ({ NEW: 'بانتظار قبول المطعم', AWAITING: 'بانتظار الدفع', PREPARING: 'قيد التحضير في المطبخ', READY: 'جاهز للاستلام من الفرع', OUT: 'خرج مع المندوب', DONE: 'تم التسليم بنجاح', REJECTED: 'مرفوض' })[status] || status;
     }
 
     function getPaymentBadgeText(ord) {
@@ -1663,9 +1690,18 @@
   <!-- تتبع الطلب الحي للعميل -->
   <script>
   (function () {
-    var ST = { NEW: 'بانتظار القبول', PREPARING: 'قيد التحضير', READY: 'جاهز للاستلام', OUT: 'مع المندوب', DONE: 'تم التسليم', REJECTED: 'مرفوض' };
+    var ST = { NEW: 'بانتظار القبول', AWAITING: 'بانتظار الدفع', PREPARING: 'قيد التحضير', READY: 'جاهز للاستلام', OUT: 'مع المندوب', DONE: 'تم التسليم', REJECTED: 'مرفوض' };
     var D_STEPS = ['NEW', 'PREPARING', 'OUT', 'DONE'], P_STEPS = ['NEW', 'PREPARING', 'READY', 'DONE'];
-    var activeId = null, poll = null;
+    var activeId = null, poll = null, askedIds = {};
+    function stepsOf(o) { var s = o.type === 'PICKUP' ? P_STEPS : D_STEPS; return isOnlineOrder(o) ? ['NEW', 'AWAITING'].concat(s.slice(1)) : s; }
+    function payBox(o) {
+      if (norm(o.status) !== 'AWAITING') return '';
+      if (isPaidOrder(o)) return '<div class="pay-now done"><strong>وصلنا الدفع، شكراً لك</strong><span>المطعم بيبدأ تجهيز طلبك الحين.</span></div>';
+      if (o.switchCash) return '<div class="pay-now done"><strong>الدفع كاش عند الاستلام</strong><span>المطعم بيبدأ تجهيز طلبك الحين.</span></div>';
+      var id = escapeHtml(o.id), until = (Number(o.payAskedAt) || Date.now()) + PAY_WINDOW;
+      return '<div class="pay-now"><div class="pay-top"><strong>المطعم قبل طلبك، كمّل الدفع</strong><b dir="ltr" data-pay-until="' + until + '"></b></div><span class="pay-hint">إذا انتهى الوقت بدون دفع، يتلغى الطلب.</span><span class="pay-over">انتهى وقت الدفع، والطلب بيتلغى.</span><button type="button" class="btn-primary" onclick="event.stopPropagation(); startOnlinePayment(\'' + id + '\')">ادفع الآن، ' + Number(o.total || 0) + ' ر.س</button><button type="button" class="btn-secondary" onclick="event.stopPropagation(); switchToCash(\'' + id + '\')">أبي أدفع كاش عند الاستلام</button></div>';
+    }
+    function rejectText(o) { return isPaidOrder(o) ? 'وصل دفعك بعد إلغاء الطلب، وبيرجع لك المبلغ كامل.' : (o.rejectReason === 'PAYMENT_TIMEOUT' ? 'ما تم الدفع خلال 10 دقايق. تقدر تعيد الطلب من صفحة طلباتي.' : 'نعتذر، لم يتمكن المطعم من قبول الطلب.'); }
     function norm(s) { s = String(s || '').toUpperCase(); return s === 'ACCEPTED' ? 'PREPARING' : (s === 'DELIVERED' ? 'DONE' : (ST[s] ? s : 'NEW')); }
     function mine() {
       var uid = currentUser && currentUser.uid; if (!uid) return [];
@@ -1675,33 +1711,38 @@
       return Object.values(m).sort(function (a, b) { return orderSortVal(b) - orderSortVal(a); });
     }
     function cardHtml(o) {
-      var st = norm(o.status), bad = st === 'REJECTED', steps = o.type === 'PICKUP' ? P_STEPS : D_STEPS;
+      var st = norm(o.status), bad = st === 'REJECTED', timeout = o.rejectReason === 'PAYMENT_TIMEOUT', steps = stepsOf(o);
       var idx = steps.indexOf(st); if (idx < 0) idx = 0;
-      var rail = bad ? '<div class="track-pill" style="grid-column:1/-1;background:#fdeaea;color:#9c2b2b;border-color:#efb3b3;">تم رفض الطلب من المطعم</div>'
+      var rail = bad ? '<div class="track-pill" style="grid-column:1/-1;background:#fdeaea;color:#9c2b2b;border-color:#efb3b3;">' + (timeout ? 'تلغى الطلب لعدم الدفع' : 'تم رفض الطلب من المطعم') + '</div>'
         : [0, 1, 2].map(function (i) { var k = steps[i], cls = i < idx ? 'done' : (i === idx ? 'cur' : ''); return '<div class="track-pill ' + cls + '">' + (i < idx ? '✓ ' : '') + ST[k] + '</div>'; }).join('');
+      if (st === 'AWAITING') return '<div class="track-card" onclick="openTrackModal(\'' + escapeHtml(o.id) + '\')"><div class="track-head"><strong style="color:var(--maroon);">طلب #' + escapeHtml(o.displayId || o.id) + '</strong><span class="pill pill-info">' + ST[st] + '</span></div>' + payBox(o) + '</div>';
       return '<div class="track-card ' + (bad ? 'bad' : '') + '" onclick="openTrackModal(\'' + escapeHtml(o.id) + '\')"><div class="track-head"><div><strong style="color:var(--maroon);">طلب #' + escapeHtml(o.displayId || o.id) + '</strong> <span style="font-size:12px;color:var(--muted);">• ' + (o.type === 'PICKUP' ? 'استلام' : 'توصيل') + ' • ' + Number(o.total || 0) + ' ر.س</span></div><span class="pill ' + (bad ? 'pill-closed' : 'pill-info') + '">' + ST[st] + '</span></div><div class="track-rail">' + rail + '</div></div>';
     }
     window.renderTracker = function () {
       var box = document.getElementById('trackBox'); if (!box) return;
       var list = mine().filter(function (o) { return (Date.now() - orderSortVal(o)) < 86400000; }).slice(0, 2);
-      box.innerHTML = list.map(cardHtml).join('');
+      var ask = list.find(function (o) { return norm(o.status) === 'AWAITING' && !isPaidOrder(o) && !o.switchCash && !askedIds[o.id]; });
+      box.innerHTML = list.map(cardHtml).join(''); paintPayClocks();
+      if (ask) { askedIds[ask.id] = 1; syncClock().then(paintPayClocks); if (navigator.vibrate) try { navigator.vibrate([200, 100, 200]); } catch (e) {} if (!document.querySelector('.modal-backdrop.open') || String(activeId) === String(ask.id)) window.openTrackModal(ask.id); }
       if (activeId && document.getElementById('trackModal').classList.contains('open')) paintModal();
     };
     function paintModal() {
       var o = mine().find(function (x) { return String(x.id) === String(activeId); }); if (!o) return;
-      var st = norm(o.status), bad = st === 'REJECTED', steps = o.type === 'PICKUP' ? P_STEPS : D_STEPS, cur = steps.indexOf(st);
-      var sub = { NEW: 'تم استلام طلبك وبانتظار تأكيد المطعم.', PREPARING: 'المطبخ يجهّز طلبك الآن.', READY: 'طلبك جاهز، تفضّل بالاستلام من الفرع.', OUT: o.assignedDriverName ? ('المندوب ' + o.assignedDriverName + ' في طريقه إليك.') : 'طلبك خرج مع المندوب.', DONE: 'بالعافية! تم تسليم طلبك.' };
+      var st = norm(o.status), bad = st === 'REJECTED', timeout = o.rejectReason === 'PAYMENT_TIMEOUT', steps = stepsOf(o), cur = steps.indexOf(st);
+      var sub = { NEW: isOnlineOrder(o) ? 'تم استلام طلبك. أول ما يقبله المطعم يطلع لك زر الدفع هنا.' : 'تم استلام طلبك وبانتظار تأكيد المطعم.', AWAITING: 'ادفع خلال 10 دقايق عشان يبدأ التجهيز.', PREPARING: 'المطبخ يجهّز طلبك الآن.', READY: 'طلبك جاهز، تفضّل بالاستلام من الفرع.', OUT: o.assignedDriverName ? ('المندوب ' + o.assignedDriverName + ' في طريقه إليك.') : 'طلبك خرج مع المندوب.', DONE: 'بالعافية! تم تسليم طلبك.' };
       var tl = steps.map(function (k, i) {
         var cls = (!bad && i < cur) ? 'done' : (!bad && i === cur ? 'cur' : 'pending');
         return '<div class="track-step ' + cls + '"><div class="track-dot">' + (!bad && i < cur ? '✓' : (i + 1)) + '</div><div><div style="font-weight:bold;font-size:15px;">' + ST[k] + '</div><div style="font-size:13px;color:var(--muted);">' + sub[k] + '</div></div></div>';
       }).join('');
-      if (bad) tl += '<div class="track-step cur"><div class="track-dot" style="background:#a82828;">✕</div><div><div style="font-weight:bold;color:#a82828;">مرفوض</div><div style="font-size:13px;color:var(--muted);">نعتذر، لم يتمكن المطعم من قبول الطلب.</div></div></div>';
+      if (bad) tl += '<div class="track-step cur"><div class="track-dot" style="background:#a82828;">✕</div><div><div style="font-weight:bold;color:#a82828;">' + (timeout ? 'ملغي' : 'مرفوض') + '</div><div style="font-size:13px;color:var(--muted);">' + rejectText(o) + '</div></div></div>';
       document.getElementById('trackBody').innerHTML =
         '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;"><div><strong style="font-size:18px;color:var(--maroon);">طلب #' + escapeHtml(o.displayId || o.id) + '</strong> <span style="font-size:13px;color:var(--muted);">' + escapeHtml(o.createdAt || '') + '</span></div><span class="pill ' + (bad ? 'pill-closed' : 'pill-open') + '">' + ST[st] + '</span></div>' +
+        payBox(o) +
         '<div style="background:var(--surface-soft);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:14px;">' + tl + '</div>' +
         (o.type !== 'PICKUP' && o.assignedDriverName ? '<div class="summary-box">المندوب: <strong>' + escapeHtml(o.assignedDriverName) + '</strong></div>' : '') +
         '<div class="summary-box" style="white-space:pre-line;">' + escapeHtml(o.itemsSummary || '') + '</div>' +
         '<div class="summary-box">' + (Number(o.discount) > 0 ? '<div class="summary-line" style="color:#1a7a43;"><span>الخصم</span><strong>&lrm;-' + Number(o.discount) + ' ر.س</strong></div>' : '') + '<div class="summary-line"><span>الإجمالي</span><strong>' + Number(o.total || 0) + ' ر.س</strong></div></div>';
+      paintPayClocks();
     }
     async function pollOne() {
       if (!activeId || !currentUser) return;
