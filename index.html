@@ -1071,22 +1071,32 @@
     // حساب كود الخصم: يجب أن يبقى مطابقاً بين موقع العميل ولوحة التحكم
     const round2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
     function couponKey(s) { return String(s || '').replace(/[٠-٩]/g, c => c.charCodeAt(0) - 0x660).replace(/\s+/g, '').toUpperCase(); }
-    function couponAmount(c, subTotal, fee) {
-      const base = c.target === 'DELIVERY' ? fee : subTotal + fee, v = Math.max(0, Number(c.value) || 0);
+    // lines: أصناف الطلب [{ id, amount }]، وخصم الأصناف المحددة ينحسب عليها فقط
+    function couponAmount(c, lines, fee) {
+      const sum = lines.reduce((s, l) => s + (c.target === 'ITEMS' && Array.isArray(c.items) && !c.items.includes(l.id) ? 0 : l.amount), 0);
+      const base = c.target === 'DELIVERY' ? fee : c.target === 'ITEMS' ? sum : sum + fee, v = Math.max(0, Number(c.value) || 0);
       return round2(Math.min(base, c.type === 'PERCENT' ? base * Math.min(v, 100) / 100 : v));
     }
     let coupon = null, couponMsg = '', couponBusy = false;
+    function cartLines() { return cart.map(c => ({ id: c.itemId, amount: c.qty * c.unitPrice })); }
+    function couponDay(ts) { return new Date(Number(ts)).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'long' }); }
+    function couponScope(c) { return c.target === 'DELIVERY' ? ' (على التوصيل)' : c.target !== 'ITEMS' ? '' : c.items ? ' (على أصناف محددة)' : ' (على الأصناف)'; }
     // يرجع سبب عدم انطباق الكود على السلة الحالية، أو نصاً فارغاً
     function couponIssue(c, q) {
       if (!c) return 'الكود غير صحيح';
       if (c.active === false) return 'الكود متوقف حالياً';
+      if (Number(c.startsAt) && Date.now() < Number(c.startsAt)) return `الكود يبدأ يوم ${couponDay(c.startsAt)}`;
       if (Number(c.expiresAt) && Date.now() > Number(c.expiresAt)) return 'الكود انتهت مدته';
       if (c.target === 'DELIVERY' && !q.isDelivery) return 'هذا الكود لطلبات التوصيل فقط';
+      if (c.target === 'ITEMS' && Array.isArray(c.items) && !cart.some(l => c.items.includes(l.itemId))) {
+        const names = storeData.items.filter(i => i && c.items.includes(i.id)).map(i => i.name);
+        return `الكود على أصناف محددة${names.length ? `: ${names.slice(0, 4).join('، ')}${names.length > 4 ? ' وغيرها' : ''}` : ''}`;
+      }
       if (q.subTotal < (Number(c.minOrder) || 0)) return `الكود يبدأ من طلب بـ ${Number(c.minOrder)} ر.س (بدون التوصيل)`;
       return '';
     }
     function getTotals() {
-      const q = getDeliveryPricing(), issue = coupon ? couponIssue(coupon, q) : '', discount = coupon && !issue ? couponAmount(coupon, q.subTotal, q.fee) : 0;
+      const q = getDeliveryPricing(), issue = coupon ? couponIssue(coupon, q) : '', discount = coupon && !issue ? couponAmount(coupon, cartLines(), q.fee) : 0;
       return { ...q, issue, discount, total: round2(q.subTotal + q.fee - discount) };
     }
     async function fetchCoupon(code) {
@@ -1118,7 +1128,7 @@
       document.getElementById('cartSummaryBox').innerHTML = `
         <div class="summary-line"><span>مجموع الأصناف:</span><strong>${q.subTotal} ر.س</strong></div>
         ${q.isDelivery ? `<div class="summary-line"><span>التوصيل${where ? ` (${escapeHtml(where)})` : ''}:</span><strong>${q.fee} ر.س</strong></div>` : ''}
-        ${q.discount > 0 ? `<div class="summary-line" style="color:#1a7a43; font-weight:700;"><span>خصم ${escapeHtml(coupon.code)}${coupon.target === 'DELIVERY' ? ' (على التوصيل)' : ''}:</span><strong>&lrm;-${q.discount} ر.س</strong></div>` : ''}
+        ${q.discount > 0 ? `<div class="summary-line" style="color:#1a7a43; font-weight:700;"><span>خصم ${escapeHtml(coupon.code)}${couponScope(coupon)}:</span><strong>&lrm;-${q.discount} ر.س</strong></div>` : ''}
         <div class="summary-line" style="border-top:1px dashed var(--border); padding-top:6px; font-size:15px; color:var(--maroon);"><span>الإجمالي النهائي:</span><strong>${q.total} ر.س</strong></div>`;
 
       const warnEl = document.getElementById('minOrderWarning'), submitBtn = document.getElementById('submitOrderBtn');
