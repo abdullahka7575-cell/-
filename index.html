@@ -6,7 +6,8 @@
   <title>الرواق العنابي — اطلب الآن (فرع الصفا)</title>
   <meta name="theme-color" content="#780f16" />
   <meta name="description" content="اطلب ورق العنب والملفوف والمنتو والفتة والسمبوسة وبوكسات المناسبات من الرواق العنابي في جدة، توصيل أو استلام من الفرع." />
-  <link rel="icon" href="logo.png" /><link rel="apple-touch-icon" href="logo.png" />
+  <link rel="icon" href="logo.png" /><link rel="apple-touch-icon" href="icon-180.png" /><link rel="manifest" href="manifest.webmanifest" />
+  <meta name="apple-mobile-web-app-capable" content="yes" /><meta name="mobile-web-app-capable" content="yes" /><meta name="apple-mobile-web-app-title" content="الرواق العنابي" />
   <meta property="og:title" content="الرواق العنابي — اطلب الآن" /><meta property="og:image" content="https://alrewaqalennaby.com/hero.webp" />
   <link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;700&family=IBM+Plex+Sans+Arabic:wght@400;500;700&display=swap" />
@@ -119,6 +120,8 @@
     #deliveryMap { height:min(44dvh,360px); border-radius:16px; margin-top:12px; position:relative; z-index:1; background:#eee7e4; } .leaflet-container { font-family:inherit; }
     .toast { position:fixed; z-index:300; top:calc(14px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 32px); background:var(--text); color:#fff; padding:12px 20px; border-radius:14px; font-size:14px; font-weight:500; display:none; text-align:center; }
 
+    .install { display:flex; flex-wrap:wrap; align-items:center; gap:12px 14px; background:var(--surface-soft); border-radius:20px; padding:16px; margin-top:34px; } .install img { width:56px; height:56px; border-radius:14px; } .install > div { flex:1 1 190px; } .install strong { display:block; font:700 16px/1.5 var(--head); } .install span { color:var(--muted); font-size:14px; } .install button { flex:none; min-height:46px; padding:0 20px; } #installBox + .site-foot { margin-top:34px; }
+    .install-steps { margin:0; padding:0 24px 12px 0; display:grid; gap:14px; font-size:16px; } .install-steps svg { width:22px; height:22px; vertical-align:-5px; color:var(--maroon); }
     .site-foot { background:var(--maroon-dark); color:#fff; margin-top:46px; padding:34px 0 calc(110px + env(safe-area-inset-bottom)); font-size:14px; } .site-foot a { color:#fff; }
     .foot-grid { display:grid; gap:26px; } .site-foot h2 { font-size:18px; margin-bottom:8px; } .foot-links { display:flex; flex-wrap:wrap; gap:4px 20px; } .foot-links a { padding:6px 0; }
     .foot-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; } .foot-actions a { display:flex; align-items:center; gap:8px; min-height:44px; padding:0 16px; border-radius:99px; background:rgba(255,255,255,.13); text-decoration:none; font-weight:500; }
@@ -180,6 +183,8 @@
     <nav class="cat-tabs" id="categoryTabs" aria-label="أقسام المنيو"></nav>
     <main id="menuContainer"></main>
   </div>
+
+  <section class="container" id="installBox" hidden><div class="install"><img src="icon-192.png" alt="" loading="lazy" /><div><strong>خل الرواق العنابي على شاشتك</strong><span>تفتحه بضغطة مثل التطبيق، بدون تحميل من المتجر.</span></div><button type="button" class="btn-primary" onclick="installApp()">أضفه لشاشتي</button></div></section>
 
   <footer class="site-foot" id="siteFooter">
     <div class="container foot-grid">
@@ -289,6 +294,13 @@
         <button id="logoutPhoneBtn" type="button" class="btn-danger" style="display:none;" onclick="logoutPhone()">تسجيل الخروج</button>
       </div>
       <div id="phoneHistoryList"></div>
+    </div>
+  </div>
+
+  <div id="installModal" class="modal-backdrop" onclick="backdropClose(event, 'installModal')">
+    <div class="modal-box">
+      <div class="modal-header"><h3>أضفه لشاشتك</h3><button type="button" class="btn-secondary" aria-label="إغلاق" onclick="closeModal('installModal')">✕</button></div>
+      <ol class="install-steps" id="installSteps"></ol>
     </div>
   </div>
 
@@ -1046,6 +1058,24 @@
       if (blockedWhileClosed()) return;
       renderCartModal(); document.getElementById('cartModal').classList.add('open');
     }
+    // إضافة الموقع لشاشة الجوال كتطبيق
+    let installPrompt = null;
+    const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const IS_INSTALLED = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    function paintInstall() { document.getElementById('installBox').hidden = IS_INSTALLED || !(IS_IOS || /Android/.test(navigator.userAgent) || installPrompt); }
+    window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; paintInstall(); });
+    window.addEventListener('appinstalled', () => { document.getElementById('installBox').hidden = true; closeModal('installModal'); });
+    async function installApp() {
+      if (installPrompt) { const p = installPrompt; installPrompt = null; p.prompt(); return; }
+      const share = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.500M8 7l4-3.500L16 7M7 10.500H5v10h14v-10h-2"/></svg>';
+      const inApp = /Instagram|FBAN|FBAV|Snapchat|TikTok|musical_ly|Twitter/i.test(navigator.userAgent);
+      const steps = [...(inApp ? [`افتح الموقع في ${IS_IOS ? 'Safari' : 'Chrome'} بدل هذا التطبيق: <b dir="ltr">alrewaqalennaby.com</b>`] : []), ...(IS_IOS
+        ? [`اضغط زر المشاركة ${share} في شريط المتصفح. إذا ما لقيته، اضغط النقاط الثلاث أول.`, 'انزل تحت واختر <b>إضافة إلى الشاشة الرئيسية</b>.', 'اضغط <b>إضافة</b>، وتطلع لك أيقونة الرواق العنابي.']
+        : ['اضغط النقاط الثلاث فوق في المتصفح.', 'اختر <b>إضافة إلى الشاشة الرئيسية</b> أو <b>تثبيت التطبيق</b>.', 'وافق، وتطلع لك أيقونة الرواق العنابي.'])];
+      document.getElementById('installSteps').innerHTML = steps.map(s => `<li>${s}</li>`).join('');
+      document.getElementById('installModal').classList.add('open');
+    }
+    paintInstall();
     function closeModal(id) { const el = document.getElementById(id); if (el) el.classList.remove('open'); }
     function backdropClose(e, id) { if (e.target && e.target.id === id) closeModal(id); }
 
