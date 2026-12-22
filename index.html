@@ -112,6 +112,7 @@
     .qty-controls button { width:38px; height:38px; border-radius:50%; background:#fff; color:var(--maroon); font-size:20px; line-height:1; }
     .block-title { font:700 16px/1.5 var(--head); margin:20px 0 10px; }
     .pay { display:flex; align-items:center; gap:12px; min-height:52px; border-bottom:1px solid var(--border); cursor:pointer; font-weight:500; } .pay.off { color:#9b8a88; cursor:not-allowed; }
+    .coupon { display:flex; gap:8px; align-items:center; } .coupon[hidden],.coupon-msg[hidden] { display:none; } .coupon input { flex:1; min-width:0; margin:0; } .coupon button { flex:none; min-height:48px; padding:0 20px; } .coupon.on { justify-content:space-between; background:#e2f3e8; color:#14613a; border-radius:14px; padding:8px 14px; font-weight:500; } .coupon.on button { min-height:44px; } .coupon-msg { color:#a32020; font-size:14px; font-weight:500; margin-top:8px; }
     .summary-box { background:var(--surface-soft); border-radius:14px; padding:14px; margin:16px 0 12px; font-size:14px; } .summary-line { display:flex; justify-content:space-between; margin-bottom:6px; } .summary-line:last-child { margin:0; }
     .history-card { border:1px solid var(--border); border-radius:16px; padding:14px; margin-bottom:10px; }
     .zone-banner { margin:12px 0; padding:11px 14px; border-radius:12px; border:1px solid; font-size:14px; font-weight:500; }
@@ -265,6 +266,10 @@
           <option value="دفع إلكتروني" disabled>دفع إلكتروني (قريباً)</option>
         </select>
 
+        <div class="block-title">كود الخصم</div>
+        <form id="couponForm" class="coupon" onsubmit="event.preventDefault(); applyCoupon()"><input id="couponInput" type="text" dir="auto" maxlength="24" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="عندك كود؟ اكتبه هنا" aria-label="كود الخصم" /><button id="couponBtn" type="submit" class="btn-secondary">تطبيق</button></form>
+        <div id="couponOn" class="coupon on" hidden><span>تم تطبيق الكود <b id="couponCode" dir="auto"></b></span><button type="button" class="btn-secondary" onclick="removeCoupon()">إزالة</button></div>
+        <div id="couponMsg" class="coupon-msg" role="alert" hidden></div>
         <div class="summary-box" id="cartSummaryBox"></div>
         <p style="margin:0; font-size:13px; color:var(--muted);">بإرسال الطلب أنت توافق على <a href="policies.html#terms" target="_blank" style="color:var(--maroon);">الشروط والأحكام</a> و<a href="policies.html#refund" target="_blank" style="color:var(--maroon);">سياسة الإلغاء والاسترجاع</a>.</p>
         <div class="sheet-foot" style="flex-direction:column; align-items:stretch; gap:8px;">
@@ -1063,13 +1068,58 @@
       renderCartSummary();
     }
 
+    // حساب كود الخصم: يجب أن يبقى مطابقاً بين موقع العميل ولوحة التحكم
+    const round2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+    function couponKey(s) { return String(s || '').replace(/[٠-٩]/g, c => c.charCodeAt(0) - 0x660).replace(/\s+/g, '').toUpperCase(); }
+    function couponAmount(c, subTotal, fee) {
+      const base = c.target === 'DELIVERY' ? fee : subTotal + fee, v = Math.max(0, Number(c.value) || 0);
+      return round2(Math.min(base, c.type === 'PERCENT' ? base * Math.min(v, 100) / 100 : v));
+    }
+    let coupon = null, couponMsg = '', couponBusy = false;
+    // يرجع سبب عدم انطباق الكود على السلة الحالية، أو نصاً فارغاً
+    function couponIssue(c, q) {
+      if (!c) return 'الكود غير صحيح';
+      if (c.active === false) return 'الكود متوقف حالياً';
+      if (Number(c.expiresAt) && Date.now() > Number(c.expiresAt)) return 'الكود انتهت مدته';
+      if (c.target === 'DELIVERY' && !q.isDelivery) return 'هذا الكود لطلبات التوصيل فقط';
+      if (q.subTotal < (Number(c.minOrder) || 0)) return `الكود يبدأ من طلب بـ ${Number(c.minOrder)} ر.س (بدون التوصيل)`;
+      return '';
+    }
+    function getTotals() {
+      const q = getDeliveryPricing(), issue = coupon ? couponIssue(coupon, q) : '', discount = coupon && !issue ? couponAmount(coupon, q.subTotal, q.fee) : 0;
+      return { ...q, issue, discount, total: round2(q.subTotal + q.fee - discount) };
+    }
+    async function fetchCoupon(code) {
+      const c = /^[\p{L}\p{N}_-]{3,20}$/u.test(code) ? await getJson('coupons/' + encodeURIComponent(code)) : null;
+      return c && typeof c === 'object' ? { ...c, code } : null;
+    }
+    async function applyCoupon() {
+      const code = couponKey(document.getElementById('couponInput').value);
+      if (!code || couponBusy) return;
+      couponBusy = true; couponMsg = ''; renderCoupon();
+      try {
+        const c = await fetchCoupon(code), issue = couponIssue(c, getDeliveryPricing());
+        if (c && !issue) { coupon = c; document.getElementById('couponInput').value = ''; } else couponMsg = issue;
+      } catch (e) { couponMsg = 'تعذر التحقق من الكود، أعد المحاولة'; }
+      couponBusy = false; renderCartSummary();
+    }
+    function removeCoupon() { coupon = null; couponMsg = ''; renderCartSummary(); }
+    function renderCoupon(t) {
+      const btn = document.getElementById('couponBtn'), msg = document.getElementById('couponMsg'), text = (coupon && t && t.issue) || couponMsg;
+      document.getElementById('couponForm').hidden = Boolean(coupon); document.getElementById('couponOn').hidden = !coupon;
+      if (coupon) document.getElementById('couponCode').textContent = coupon.code;
+      btn.disabled = couponBusy; btn.textContent = couponBusy ? 'لحظة...' : 'تطبيق';
+      msg.textContent = text; msg.hidden = !text;
+    }
     function renderCartSummary() {
-      const q = getDeliveryPricing();
+      const q = getTotals();
+      renderCoupon(q);
       const where = q.distKm ? q.distKm.toFixed(1) + ' كم' : (typeof window.getDeliveryMapQuote === 'function' ? '' : (getActiveDistrictObj() || {}).name || '');
       document.getElementById('cartSummaryBox').innerHTML = `
         <div class="summary-line"><span>مجموع الأصناف:</span><strong>${q.subTotal} ر.س</strong></div>
         ${q.isDelivery ? `<div class="summary-line"><span>التوصيل${where ? ` (${escapeHtml(where)})` : ''}:</span><strong>${q.fee} ر.س</strong></div>` : ''}
-        <div class="summary-line" style="border-top:1px dashed var(--border); padding-top:6px; font-size:15px; color:var(--maroon);"><span>الإجمالي النهائي:</span><strong>${q.subTotal + q.fee} ر.س</strong></div>`;
+        ${q.discount > 0 ? `<div class="summary-line" style="color:#1a7a43; font-weight:700;"><span>خصم ${escapeHtml(coupon.code)}${coupon.target === 'DELIVERY' ? ' (على التوصيل)' : ''}:</span><strong>&lrm;-${q.discount} ر.س</strong></div>` : ''}
+        <div class="summary-line" style="border-top:1px dashed var(--border); padding-top:6px; font-size:15px; color:var(--maroon);"><span>الإجمالي النهائي:</span><strong>${q.total} ر.س</strong></div>`;
 
       const warnEl = document.getElementById('minOrderWarning'), submitBtn = document.getElementById('submitOrderBtn');
       if (!storeData.storeOpen || (q.isDelivery && !storeData.deliveryOpen) || (!q.isDelivery && !storeData.pickupOpen)) {
@@ -1079,7 +1129,7 @@
       } else if (q.isDelivery && q.subTotal < q.minOrder) {
         warnEl.style.display = 'block'; warnEl.textContent = `الحد الأدنى للطلب هو ${q.minOrder} ر.س (المتبقي: ${q.minOrder - q.subTotal} ر.س).`; submitBtn.disabled = true;
       } else { warnEl.style.display = 'none'; submitBtn.disabled = false; }
-      if (!submittingOrder) submitBtn.textContent = currentUser ? `إرسال الطلب، ${q.subTotal + q.fee} ر.س` : 'سجّل دخولك وأرسل الطلب';
+      if (!submittingOrder) submitBtn.textContent = currentUser ? `إرسال الطلب، ${q.total} ر.س` : 'سجّل دخولك وأرسل الطلب';
     }
 
     // سبب منع الطلب الآن، أو نص فارغ إذا كان مسموحاً
@@ -1097,7 +1147,7 @@
       storeData.nextOrderSeq = Math.max(Number(storeData.nextOrderSeq) || 0, seq + 1);
       storeData.orders = [order, ...(storeData.orders || []).filter(o => String(o.id) !== String(order.id))];
       saveLocalOrder(order);
-      cart = []; saveCart(); closeModal('cartModal'); renderHeaderAndMode();
+      cart = []; coupon = null; couponMsg = ''; saveCart(); closeModal('cartModal'); renderHeaderAndMode();
       if (typeof window.onOrderSubmittedTrack === 'function') window.onOrderSubmittedTrack([], order.id);
       else openPhoneHistoryModal();
       showToast(`تم إرسال طلبك بنجاح! رقم الطلب #${seq}`);
@@ -1128,7 +1178,16 @@
         const changes = refreshCartFromMenu();
         if (changes.length) { renderCartModal(); alert('تحدّثت سلتك:\n• ' + changes.join('\n• ') + '\nراجع الإجمالي ثم اضغط إرسال مرة أخرى.'); return; }
 
-        const pricing = getDeliveryPricing(), blocked = orderBlockReason(pricing);
+        if (coupon) {
+          // نتأكد أن الكود ما زال شغالاً وبنفس القيمة قبل الإرسال
+          const shown = getTotals().discount; let fresh;
+          try { fresh = await fetchCoupon(coupon.code); } catch (e) { showToast('تعذر التحقق من كود الخصم، تأكد من الاتصال وأعد المحاولة'); return; }
+          const issue = couponIssue(fresh, getDeliveryPricing());
+          if (issue) { coupon = null; couponMsg = issue; renderCartSummary(); alert(`انشال كود الخصم: ${issue}.\nراجع الإجمالي ثم اضغط إرسال مرة أخرى.`); return; }
+          coupon = fresh;
+          if (getTotals().discount !== shown) { renderCartSummary(); alert('تغيّرت قيمة الخصم. راجع الإجمالي ثم اضغط إرسال مرة أخرى.'); return; }
+        }
+        const pricing = getTotals(), blocked = orderBlockReason(pricing);
         if (blocked) { renderCartSummary(); showToast(blocked); return; }
 
         const custName = document.getElementById('checkoutCustomerName').value.trim() || 'عميل الرواق';
@@ -1147,7 +1206,7 @@
           if (typeof window.getDeliveryMapCoords === 'function') coords = window.getDeliveryMapCoords();
         }
 
-        const subTotal = pricing.subTotal, total = subTotal + deliveryFee;
+        const subTotal = pricing.subTotal, discount = pricing.discount, total = pricing.total;
         // عداد السحابة هو المرجع، والرقم المحلي احتياط فقط حتى لا تتكرر الأرقام أو تقفز
         const seqNum = Number(await safeGetJson('nextOrderSeq')) || Math.max(Number(storeData.nextOrderSeq) || 0, 1001);
         const orderId = `${seqNum}-${Math.floor(100 + Math.random() * 900)}`;
@@ -1163,6 +1222,7 @@
           deliveryCoords: coords, distanceKm: pricing.distKm || 0,
           itemsSummary: itemsLines, kitchen: buildKitchenText(cart),
           total, subtotal: subTotal, deliveryFee,
+          ...(discount > 0 ? { discount, coupon: { code: coupon.code, type: coupon.type, value: Number(coupon.value), target: coupon.target } } : {}),
           // كل الطلبات غير مدفوعة حتى تُربط بوابة الدفع وتؤكد هي التحصيل
           payment: { provider: 'manual', method: paymentMethod, status: 'UNPAID', amount: total },
           status: 'NEW',
@@ -1194,7 +1254,7 @@
     async function loginWithPhone() { openAuthModal('login'); }
     async function logoutPhone() {
       try { if (fbAuth) await fbAuth.signOut(); } catch (e) {}
-      cart = []; saveCart(); closeModal('phoneHistoryModal'); closeModal('cartModal'); showToast('تم تسجيل الخروج');
+      cart = []; coupon = null; couponMsg = ''; saveCart(); closeModal('phoneHistoryModal'); closeModal('cartModal'); showToast('تم تسجيل الخروج');
     }
 
     function getStatusText(status) {
@@ -1264,6 +1324,7 @@
           </div>
           <div style="font-size:12px; color:var(--muted); margin-bottom:8px;">${ord.type === 'DELIVERY' ? `توصيل (${escapeHtml(ord.district || '')})` : 'استلام من الفرع'} • ${escapeHtml(ord.createdAt || '')}${payTxt ? ` • ${escapeHtml(payTxt)}` : ''}</div>
           <div style="font-size:13px; white-space:pre-line; background:#ffffff; border:1px solid var(--border); padding:10px; border-radius:8px; margin-bottom:8px;">${escapeHtml(ord.itemsSummary)}</div>
+          ${Number(ord.discount) > 0 ? `<div style="display:flex; justify-content:space-between; font-size:14px; color:#1a7a43;"><span>الخصم${ord.coupon ? ` (${escapeHtml(ord.coupon.code)})` : ''}:</span><span>&lrm;-${Number(ord.discount)} ر.س</span></div>` : ''}
           <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:14px;"><span>الإجمالي:</span><span style="color:var(--maroon);">${Number(ord.total)} ر.س</span></div>
         </div>`;
       }).join('');
@@ -1566,7 +1627,7 @@
         '<div style="background:var(--surface-soft);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:14px;">' + tl + '</div>' +
         (o.type !== 'PICKUP' && o.assignedDriverName ? '<div class="summary-box">المندوب: <strong>' + escapeHtml(o.assignedDriverName) + '</strong></div>' : '') +
         '<div class="summary-box" style="white-space:pre-line;">' + escapeHtml(o.itemsSummary || '') + '</div>' +
-        '<div class="summary-box"><div class="summary-line"><span>الإجمالي</span><strong>' + Number(o.total || 0) + ' ر.س</strong></div></div>';
+        '<div class="summary-box">' + (Number(o.discount) > 0 ? '<div class="summary-line" style="color:#1a7a43;"><span>الخصم</span><strong>&lrm;-' + Number(o.discount) + ' ر.س</strong></div>' : '') + '<div class="summary-line"><span>الإجمالي</span><strong>' + Number(o.total || 0) + ' ر.س</strong></div></div>';
     }
     async function pollOne() {
       if (!activeId || !currentUser) return;
