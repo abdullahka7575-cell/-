@@ -1355,7 +1355,8 @@
         }
 
         const subTotal = pricing.subTotal, total = subTotal + deliveryFee;
-        const seqNum = Math.max(Number(await safeGetJson('nextOrderSeq')) || 0, Number(storeData.nextOrderSeq) || 0, 1001);
+        // عداد السحابة هو المرجع، والرقم المحلي احتياط فقط حتى لا تتكرر الأرقام أو تقفز
+        const seqNum = Number(await safeGetJson('nextOrderSeq')) || Math.max(Number(storeData.nextOrderSeq) || 0, 1001);
         const orderId = `${seqNum}-${Math.floor(100 + Math.random() * 900)}`;
         const itemsLines = cart.map(c => `• ${c.qty}x ${c.name}${c.optionsText ? ` (${c.optionsText})` : ''}${c.note ? ` [ملاحظة: ${c.note}]` : ''}`).join('\n');
         const extraDeliveryInfo = isDelivery
