@@ -1482,7 +1482,7 @@
       if (d.startsWith('966')) d = d.slice(3); if (d.startsWith('0')) d = d.slice(1);
       return /^5\d{8}$/.test(d) ? '+966' + d : null;
     }
-    function phoneToEmail(e164) { return e164.slice(1) + '@' + AUTH_EMAIL_DOMAIN; }
+
     function requireLogin() { if (currentUser) return true; openAuthModal('login'); showToast('سجّل دخولك برقم الجوال أولاً'); return false; }
 
     function fillAuthName() {
@@ -1503,64 +1503,106 @@
     }
 
     function showAuthError(msg) { const el = document.getElementById('authError'); el.textContent = msg || ''; el.style.display = msg ? 'block' : 'none'; }
-    function setAuthMode(mode) {
-      authMode = mode; const reg = mode === 'register';
-      document.getElementById('authTitle').textContent = reg ? 'إنشاء حساب جديد' : 'تسجيل الدخول';
-      document.getElementById('authNameRow').style.display = reg ? 'block' : 'none';
-      document.getElementById('authPass2Row').style.display = reg ? 'block' : 'none';
-      document.getElementById('authSubmitBtn').textContent = reg ? 'إنشاء الحساب' : 'دخول';
+    // خطوات الدخول: الجوال (والاسم عند إنشاء حساب) ← رمز الرسالة ← الاسم إذا كان الحساب بلا اسم
+    let authStep = 'phone', smsConfirm = null, smsPhone = '', smsVerifier = null, resendAt = 0, resendTimer = null;
+    function setAuthStep(step) {
+      authStep = step;
+      const reg = authMode === 'register', show = (id, on) => { document.getElementById(id).style.display = on ? 'block' : 'none'; };
+      show('authNameRow', step === 'name' || (step === 'phone' && reg));
+      show('authPhoneRow', step === 'phone'); show('authCodeRow', step === 'code'); show('authSwitchBtn', step === 'phone');
+      document.getElementById('authTitle').textContent = step === 'code' ? 'أدخل رمز التحقق' : step === 'name' ? 'وش اسمك؟' : reg ? 'إنشاء حساب جديد' : 'تسجيل الدخول';
+      document.getElementById('authSubmitBtn').textContent = step === 'code' ? 'تأكيد' : step === 'name' ? 'حفظ' : 'أرسل رمز التحقق';
       document.getElementById('authSwitchBtn').textContent = reg ? 'عندي حساب، تسجيل دخول' : 'مستخدم جديد؟ إنشاء حساب';
+      if (step === 'code') document.getElementById('authCodeHint').textContent = `أرسلنا رسالة نصية فيها رمز من 6 أرقام إلى ${localFromE164(smsPhone)}`;
       showAuthError('');
+      const focus = { phone: reg ? 'authName' : 'authPhone', code: 'authCode', name: 'authName' }[step];
+      setTimeout(() => document.getElementById(focus).focus(), 50);
     }
-
+    function setAuthMode(mode) { authMode = mode; setAuthStep('phone'); }
+    function tickResend() {
+      const btn = document.getElementById('authResendBtn'), left = Math.ceil((resendAt - Date.now()) / 1000);
+      btn.disabled = left > 0; btn.textContent = left > 0 ? `إعادة الإرسال بعد ${left} ث` : 'إعادة إرسال الرمز';
+      if (left <= 0) { clearInterval(resendTimer); resendTimer = null; }
+    }
+    async function sendSmsCode(e164) {
+      // عنصر التحقق من الروبوت يُستخدم مرة واحدة، فننشئ واحداً جديداً لكل إرسال
+      try { if (smsVerifier) smsVerifier.clear(); } catch (e) {}
+      const box = document.getElementById('authRecaptcha'), slot = document.createElement('div');
+      box.innerHTML = ''; box.appendChild(slot);
+      smsVerifier = new firebase.auth.RecaptchaVerifier(slot, { size: 'invisible' });
+      smsConfirm = await fbAuth.signInWithPhoneNumber(e164, smsVerifier);
+      smsPhone = e164; resendAt = Date.now() + 60000;
+      clearInterval(resendTimer); resendTimer = setInterval(tickResend, 1000); tickResend();
+    }
+    function authErrorText(e) {
+      return ({
+        'auth/invalid-verification-code': 'الرمز غير صحيح، تأكد منه وأعد المحاولة',
+        'auth/missing-verification-code': 'أدخل الرمز المكوّن من 6 أرقام',
+        'auth/code-expired': 'انتهت صلاحية الرمز، اطلب رمزاً جديداً',
+        'auth/invalid-phone-number': 'أدخل رقم جوال سعودي صحيح (مثال: 05xxxxxxxx)',
+        'auth/too-many-requests': 'محاولات كثيرة، انتظر قليلاً ثم أعد المحاولة',
+        'auth/network-request-failed': 'تعذر الاتصال بالإنترنت',
+        'auth/captcha-check-failed': 'تعذر التحقق من المتصفح، حدّث الصفحة وأعد المحاولة',
+        'auth/user-disabled': 'هذا الحساب موقوف، تواصل مع الفرع'
+      })[e && e.code] || 'تعذر إرسال الرمز حالياً، أعد المحاولة أو تواصل مع الفرع';
+    }
+    async function resendSmsCode() {
+      const btn = document.getElementById('authResendBtn'); if (btn.disabled) return;
+      btn.disabled = true; showAuthError('');
+      try { await sendSmsCode(smsPhone); showToast('أرسلنا رمزاً جديداً'); }
+      catch (e) { console.error('sms', e && e.code); btn.disabled = false; showAuthError(authErrorText(e)); }
+    }
     function openAuthModal(mode) {
       const pre = document.getElementById('loginPhoneInput').value || document.getElementById('quickPhone').value || document.getElementById('checkoutCustomerPhone').value || loggedPhone || '';
       if (pre) document.getElementById('authPhone').value = pre;
       setAuthMode(mode || 'login');
       document.getElementById('authModal').classList.add('open');
-      setTimeout(() => document.getElementById('authPhone').focus(), 50);
     }
 
     async function submitAuthForm(ev) {
       ev.preventDefault(); showAuthError('');
-      const e164 = toE164(document.getElementById('authPhone').value);
+      const btn = document.getElementById('authSubmitBtn'), name = document.getElementById('authName').value.trim();
+      if (btn.disabled) return;
       if (!fbAuth) return showAuthError('تعذر تحميل خدمة الدخول، حدّث الصفحة');
-      if (!e164) return showAuthError('أدخل رقم جوال سعودي صحيح (مثال: 05xxxxxxxx)');
-      const pass = document.getElementById('authPass').value;
-      if (pass.length < 6) return showAuthError('كلمة المرور 6 أحرف أو أرقام على الأقل');
-      const email = phoneToEmail(e164), btn = document.getElementById('authSubmitBtn');
       btn.disabled = true;
       try {
-        if (authMode === 'register') {
-          const name = document.getElementById('authName').value.trim();
-          if (!name) return showAuthError('اكتب اسمك');
-          if (pass !== document.getElementById('authPass2').value) return showAuthError('كلمتا المرور غير متطابقتين');
-          const cred = await fbAuth.createUserWithEmailAndPassword(email, pass);
-          await cred.user.updateProfile({ displayName: name });
-        } else {
-          await fbAuth.signInWithEmailAndPassword(email, pass);
+        if (authStep === 'phone') {
+          const e164 = toE164(document.getElementById('authPhone').value);
+          if (authMode === 'register' && !name) return showAuthError('اكتب اسمك');
+          if (!e164) return showAuthError('أدخل رقم جوال سعودي صحيح (مثال: 05xxxxxxxx)');
+          // رمز أُرسل للرقم نفسه قبل أقل من دقيقة: لا نرسل رسالة ثانية
+          if (!(smsConfirm && smsPhone === e164 && resendAt > Date.now())) await sendSmsCode(e164);
+          document.getElementById('authCode').value = '';
+          return setAuthStep('code');
         }
-        closeModal('authModal'); showToast('تم تسجيل الدخول ✓');
+        if (authStep === 'code') {
+          const code = document.getElementById('authCode').value.replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 1632)).replace(/\D/g, '');
+          if (code.length !== 6) return showAuthError('أدخل الرمز المكوّن من 6 أرقام');
+          const cred = await smsConfirm.confirm(code);
+          smsConfirm = null; resendAt = 0;
+          if (!cred.user.displayName) {
+            if (authMode !== 'register') return setAuthStep('name');
+            await cred.user.updateProfile({ displayName: name }).catch(() => {});
+          }
+        } else {
+          if (!name) return showAuthError('اكتب اسمك');
+          await fbAuth.currentUser.updateProfile({ displayName: name });
+        }
+        fillAuthName(); closeModal('authModal'); showToast('تم تسجيل الدخول ✓');
       } catch (e) {
-        const c = e && e.code || '';
-        const m = c === 'auth/email-already-in-use' ? 'هذا الرقم مسجل مسبقاً، اختر تسجيل دخول'
-          : (c === 'auth/wrong-password' || c === 'auth/user-not-found' || c === 'auth/invalid-credential') ? 'رقم الجوال أو كلمة المرور غير صحيحة'
-          : c === 'auth/too-many-requests' ? 'محاولات كثيرة، انتظر قليلاً ثم أعد المحاولة'
-          : c === 'auth/network-request-failed' ? 'تعذر الاتصال بالإنترنت'
-          : c === 'auth/weak-password' ? 'كلمة المرور ضعيفة، اختر كلمة أقوى'
-          : 'تعذر إتمام العملية، أعد المحاولة';
-        showAuthError(m);
+        console.error('auth', e && e.code); showAuthError(authErrorText(e));
       } finally { btn.disabled = false; }
     }
-
     function initAuth() {
       if (!window.firebase || !FIREBASE_WEB_CONFIG.apiKey) return;
       const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(FIREBASE_WEB_CONFIG);
-      fbAuth = app.auth();
+      fbAuth = app.auth(); fbAuth.languageCode = 'ar';
       fbAuth.onAuthStateChanged(u => {
         currentUser = u;
-        if (u && u.email && u.email.endsWith('@' + AUTH_EMAIL_DOMAIN)) {
-          loggedPhone = localFromE164(u.email.split('@')[0]);
+        // الحسابات القديمة (بكلمة مرور) تبقى مسجلة، ورقمها داخل البريد
+        const authPhoneNumber = u && (u.phoneNumber || (u.email && u.email.endsWith('@' + AUTH_EMAIL_DOMAIN) ? u.email.split('@')[0] : ''));
+        if (authPhoneNumber) {
+          loggedPhone = localFromE164(authPhoneNumber);
           localStorage.setItem(LOGGED_PHONE_KEY, loggedPhone);
         } else { loggedPhone = ''; localStorage.removeItem(LOGGED_PHONE_KEY); }
         applyAuthUI();
@@ -1570,7 +1612,14 @@
 
     (function () {
       const m = document.createElement('div'); m.id = 'authModal'; m.className = 'modal-backdrop';
-      m.innerHTML = '<div class="modal-box" style="max-width:420px;"><div class="modal-header"><h3 id="authTitle" style="margin:0;">تسجيل الدخول</h3><button type="button" class="btn-secondary" onclick="closeModal(\'authModal\')">✕</button></div><form onsubmit="submitAuthForm(event)"><div id="authNameRow" style="display:none;"><label class="field-label">الاسم</label><input id="authName" type="text" placeholder="الاسم الكريم" /></div><label class="field-label">رقم الجوال</label><input id="authPhone" type="tel" dir="ltr" placeholder="05xxxxxxxx" required /><label class="field-label">كلمة المرور</label><input id="authPass" type="password" placeholder="6 أحرف/أرقام على الأقل" required /><div id="authPass2Row" style="display:none;"><label class="field-label">تأكيد كلمة المرور</label><input id="authPass2" type="password" /></div><div id="authError" style="display:none;color:#a82828;font-size:13px;font-weight:bold;margin-bottom:8px;"></div><button id="authSubmitBtn" type="submit" class="btn-primary" style="width:100%;padding:12px;">دخول</button><button id="authSwitchBtn" type="button" class="btn-secondary" style="width:100%;margin-top:8px;" onclick="setAuthMode(authMode===\'login\'?\'register\':\'login\')">مستخدم جديد؟ إنشاء حساب</button></form></div>';
+      m.innerHTML = '<div class="modal-box" style="max-width:420px;"><div class="modal-header"><h3 id="authTitle" style="margin:0;">تسجيل الدخول</h3><button type="button" class="btn-secondary" onclick="closeModal(\'authModal\')">✕</button></div><form onsubmit="submitAuthForm(event)">'
+        + '<div id="authNameRow" style="display:none;margin-bottom:12px;"><label for="authName">الاسم</label><input id="authName" type="text" autocomplete="name" maxlength="60" placeholder="اسمك" /></div>'
+        + '<div id="authPhoneRow" style="margin-bottom:12px;"><label for="authPhone">رقم الجوال</label><input id="authPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="05xxxxxxxx" /><small style="display:block;margin-top:6px;color:var(--muted);">تصلك رسالة نصية فيها رمز الدخول.</small></div>'
+        + '<div id="authCodeRow" style="display:none;margin-bottom:12px;"><p id="authCodeHint" style="margin:0 0 10px;font-size:13px;color:var(--muted);"></p><label for="authCode">رمز التحقق</label><input id="authCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" style="text-align:center;font-size:22px;letter-spacing:8px;" />'
+        + '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:10px;"><button type="button" class="btn-secondary" id="authResendBtn" onclick="resendSmsCode()">إعادة إرسال الرمز</button><button type="button" class="btn-secondary" onclick="setAuthStep(\'phone\')">تغيير الرقم</button></div></div>'
+        + '<div id="authError" role="alert" style="display:none;color:#b3261e;font-size:13px;font-weight:bold;margin-bottom:10px;"></div>'
+        + '<button type="submit" class="btn-primary" id="authSubmitBtn" style="width:100%;">أرسل رمز التحقق</button>'
+        + '<button type="button" class="btn-secondary" id="authSwitchBtn" style="width:100%;margin-top:8px;" onclick="setAuthMode(authMode === \'login\' ? \'register\' : \'login\')"></button><div id="authRecaptcha"></div></form></div>';
       document.body.appendChild(m);
       const b = document.createElement('div'); b.id = 'loginBanner';
       b.style.cssText = 'display:none;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#fdf4e4;border:1px solid #d49b35;border-radius:12px;padding:10px 14px;margin-bottom:14px;';
