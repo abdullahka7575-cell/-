@@ -993,7 +993,7 @@
         if (picked.length < (Number(g.minSelect) || 0)) { showToast(`يرجى الاختيار من: ${g.title}`); return; }
         picked.forEach(cIdx => { const ch = choices[cIdx]; if (ch) chosenLabels.push(typeof ch === 'string' ? ch : ch.label); });
       }
-      const note = document.getElementById('modalItemNote').value.trim();
+      const note = document.getElementById('modalItemNote').value.replace(/\s+/g, ' ').trim();
       cart.push({
         cartId: 'c-' + Date.now() + Math.random().toString(16).slice(2, 6),
         itemId: currentProduct.id, name: currentProduct.name,
