@@ -432,7 +432,7 @@
     let selectedDistrictName = 'الصفا';
     let currentUser = null, fbAuth = null, authMode = 'login';
     let submittingOrder = false, orderPutFailed = false, isSyncingRemote = false;
-    let lastStoreRev = null, lastFullSync = 0, pendingOrder = null;
+    let menuStale = false, lastStoreRev = null, lastFullSync = 0, pendingOrder = null;
     const MAP_LOCATION_LABEL = 'موقع على الخريطة';
 
     const NATIVE_FETCH = window.fetch.bind(window);
@@ -779,14 +779,14 @@
     }
 
     const STORE_KEYS = ['storeOpen', 'deliveryOpen', 'pickupOpen', 'branch', 'delivery', 'settings', 'categories', 'subItems', 'items', 'districts'];
-    async function loadStoreFromCloud() {
-      const rs = await Promise.allSettled(STORE_KEYS.map(getJson)), snap = {}, failed = [];
-      STORE_KEYS.forEach((k, i) => {
+    async function loadStoreFromCloud(keys = STORE_KEYS) {
+      const rs = await Promise.allSettled(keys.map(getJson)), snap = {}, failed = [];
+      keys.forEach((k, i) => {
         if (rs[i].status === 'rejected') failed.push(k);
         else if (rs[i].value !== null && rs[i].value !== undefined) snap[k] = rs[i].value;
       });
       applyStoreSnapshot(snap);
-      lastFullSync = Date.now();
+      if (keys === STORE_KEYS) lastFullSync = Date.now();
       return failed;
     }
     // الجدولة تتغير مع الوقت حتى لو لم يتغير شيء في السحابة
@@ -807,7 +807,7 @@
         const age = Date.now() - lastFullSync;
         if (!lastFullSync || age > (rev === null ? 60000 : 1800000) || (rev !== null && rev !== lastStoreRev)) {
           const failed = await loadStoreFromCloud();
-          lastStoreRev = rev;
+          lastStoreRev = rev; menuStale = failed.includes('items');
           if (failed.length) lastFullSync = Date.now() - (rev === null ? 0 : 1740000); // إعادة المحاولة بعد دقيقة
         } else refreshScheduledFlags();
         await checkPanel();
@@ -1272,7 +1272,16 @@
           const inCloud = await fetchMyOrdersFromFirebase();
           if (inCloud && inCloud.has(pendingOrder.id)) { await finishOrder(pendingOrder); return; }
         }
-        const failed = await loadStoreFromCloud();
+        // المنيو بصوره كبير: لا نعيد تنزيله وقت الإرسال إلا إذا تغيّر رقم إصداره
+        // ونقارن سعر وتوفر أصناف السلة نفسها مع السحابة، فإن اختلف شيء نقرأ المنيو كاملاً
+        const cartIds = [...new Set(cart.map(c => String(c.itemId)))];
+        const sameItem = async id => {
+          const it = (storeData.items || []).find(i => String(i.id) === id), at = `items/${encodeURIComponent(id)}`;
+          const [price, available] = await Promise.all([safeGetJson(`${at}/price`), safeGetJson(`${at}/available`)]);
+          return Boolean(it) && price !== null && Number(price) === Number(it.price) && (available !== false) === (it.available !== false);
+        };
+        const [rev, light, same] = await Promise.all([safeGetJson('meta/rev'), loadStoreFromCloud(STORE_KEYS.filter(k => k !== 'items')), Promise.all(cartIds.map(sameItem))]);
+        const failed = rev !== null && rev === lastStoreRev && lastFullSync && !menuStale && same.every(Boolean) ? light : await loadStoreFromCloud();
         await checkPanel();
         if (failed.some(k => k !== 'branch' && k !== 'districts' && k !== 'categories')) { showToast('تعذر التأكد من الأسعار والتوفر، تأكد من الاتصال وأعد المحاولة'); return; }
         const isDelivery = orderMode === 'DELIVERY';
@@ -1692,7 +1701,7 @@
   (function () {
     var ST = { NEW: 'بانتظار القبول', AWAITING: 'بانتظار الدفع', PREPARING: 'قيد التحضير', READY: 'جاهز للاستلام', OUT: 'مع المندوب', DONE: 'تم التسليم', REJECTED: 'مرفوض' };
     var D_STEPS = ['NEW', 'PREPARING', 'OUT', 'DONE'], P_STEPS = ['NEW', 'PREPARING', 'READY', 'DONE'];
-    var activeId = null, poll = null, askedIds = {};
+    var activeId = null, poll = null, askedIds = {}, shown = {}, streams = {};
     function stepsOf(o) { var s = o.type === 'PICKUP' ? P_STEPS : D_STEPS; return isOnlineOrder(o) ? ['NEW', 'AWAITING'].concat(s.slice(1)) : s; }
     function payBox(o) {
       if (norm(o.status) !== 'AWAITING') return '';
@@ -1720,7 +1729,11 @@
     }
     window.renderTracker = function () {
       var box = document.getElementById('trackBox'); if (!box) return;
-      var list = mine().filter(function (o) { return (Date.now() - orderSortVal(o)) < 86400000; }).slice(0, 2);
+      var all = mine();
+      // الطلب المسلّم ينتقل إلى «طلباتي»
+      all.forEach(function (o) { if (norm(o.status) !== 'DONE') shown[o.id] = 1; else if (shown[o.id]) { delete shown[o.id]; showToast('تم تسليم طلبك، بالعافية! تلقاه في «طلباتي»'); } });
+      var list = all.filter(function (o) { return norm(o.status) !== 'DONE' && (Date.now() - orderSortVal(o)) < 86400000; }).slice(0, 2);
+      watchLive(all);
       var ask = list.find(function (o) { return norm(o.status) === 'AWAITING' && !isPaidOrder(o) && !o.switchCash && !askedIds[o.id]; });
       box.innerHTML = list.map(cardHtml).join(''); paintPayClocks();
       if (ask) { askedIds[ask.id] = 1; syncClock().then(paintPayClocks); if (navigator.vibrate) try { navigator.vibrate([200, 100, 200]); } catch (e) {} if (!document.querySelector('.modal-backdrop.open') || String(activeId) === String(ask.id)) window.openTrackModal(ask.id); }
@@ -1744,19 +1757,45 @@
         '<div class="summary-box">' + (Number(o.discount) > 0 ? '<div class="summary-line" style="color:#1a7a43;"><span>الخصم</span><strong>&lrm;-' + Number(o.discount) + ' ر.س</strong></div>' : '') + '<div class="summary-line"><span>الإجمالي</span><strong>' + Number(o.total || 0) + ' ر.س</strong></div></div>';
       paintPayClocks();
     }
-    async function pollOne() {
-      if (!activeId || !currentUser) return;
-      var tr = await safeGetJson('orderTracking/' + encodeURIComponent(activeId));
+    function dropLive(id) { streams[id].close(); delete streams[id]; }
+    // بث مباشر لحالة الطلبات الجارية، والتحديث الدوري يبقى احتياطاً
+    function watchLive(all) {
+      if (typeof EventSource !== 'function' || !currentUser) return;
+      var want = {};
+      all.filter(function (o) { return STATUS_RANK[norm(o.status)] !== 3 && Date.now() - orderSortVal(o) < 86400000; }).slice(0, 2).forEach(function (o) { want[o.id] = 1; });
+      Object.keys(streams).forEach(function (id) { if (!want[id] || streams[id].readyState === 2) { dropLive(id); } });
+      Object.keys(want).forEach(function (id) {
+        if (streams[id]) return;
+        var slot = streams[id] = { readyState: 0, close: function () {} };
+        currentUser.getIdToken().then(function (token) {
+          if (streams[id] !== slot) return;
+          var es = streams[id] = new EventSource(FIREBASE_DB_URL + '/orderTracking/' + encodeURIComponent(id) + '.json?auth=' + encodeURIComponent(token));
+          var go = function () { pollOne(id); }, off = function () { if (streams[id] === es) dropLive(id); };
+          es.addEventListener('put', go); es.addEventListener('patch', go);
+          es.addEventListener('auth_revoked', off); es.addEventListener('cancel', off); es.onerror = off;
+        }).catch(function () { if (streams[id] === slot) dropLive(id); });
+      });
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      Object.keys(streams).forEach(dropLive);
+      watchLive(mine());
+    });
+    setInterval(function () { watchLive(mine()); }, 10000);
+    async function pollOne(id) {
+      id = id || activeId;
+      if (!id || !currentUser) return;
+      var tr = await safeGetJson('orderTracking/' + encodeURIComponent(id));
       if (!tr || !tr.status) return;
       var list = loadLocalOrders(), hit = false;
-      list.forEach(function (o) { if (String(o.id) === String(activeId) && applyTracking(o, tr)) hit = true; });
+      list.forEach(function (o) { if (String(o.id) === String(id) && applyTracking(o, tr)) hit = true; });
       if (hit) try { localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(list)); } catch (e) {}
-      (storeData.orders || []).forEach(function (o) { if (String(o.id) === String(activeId)) applyTracking(o, tr); });
+      (storeData.orders || []).forEach(function (o) { if (String(o.id) === String(id)) applyTracking(o, tr); });
       renderTracker();
     }
     window.openTrackModal = function (id) {
       activeId = id; paintModal(); document.getElementById('trackModal').classList.add('open');
-      clearInterval(poll); pollOne(); poll = setInterval(pollOne, 4000);
+      clearInterval(poll); pollOne(); poll = setInterval(function () { pollOne(); }, 4000);
     };
     var _c = window.closeModal;
     window.closeModal = function (id) { if (id === 'trackModal') { clearInterval(poll); activeId = null; } _c(id); };
