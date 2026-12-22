@@ -743,10 +743,10 @@
         // المنيو يحوي صوراً كبيرة، فلا نعيد تنزيله إلا إذا تغيّر رقم الإصدار
         const rev = await safeGetJson('meta/rev');
         const age = Date.now() - lastFullSync;
-        if (!lastFullSync || age > (rev === null ? 60000 : 300000) || (rev !== null && rev !== lastStoreRev)) {
+        if (!lastFullSync || age > (rev === null ? 60000 : 1800000) || (rev !== null && rev !== lastStoreRev)) {
           const failed = await loadStoreFromCloud();
           lastStoreRev = rev;
-          if (failed.length) lastFullSync = Date.now() - (rev === null ? 0 : 240000); // إعادة المحاولة بعد دقيقة
+          if (failed.length) lastFullSync = Date.now() - (rev === null ? 0 : 1740000); // إعادة المحاولة بعد دقيقة
         } else refreshScheduledFlags();
 
         if (currentUser) {
@@ -1162,11 +1162,19 @@
       else openPhoneHistoryModal();
       showToast(`تم إرسال طلبك بنجاح! رقم الطلب #${seq}`);
       try {
-        const next = Math.max(Number(await getJson('nextOrderSeq')) || 0, seq + 1);
-        await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
+        const next = seq + 1;
+        if ((Number(await getJson('nextOrderSeq')) || 0) < next) await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
       } catch (e) {}
     }
 
+    // الخادم نفسه يزيد العداد ويرجع الناتج، فلا يأخذ طلبان في نفس اللحظة نفس الرقم
+    async function reserveOrderNumber() {
+      try {
+        const r = await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ '.sv': { increment: 1 } }) });
+        const n = r.ok ? Number(await r.json()) : 0;
+        return n > 1001 ? n - 1 : 0;
+      } catch (e) { return 0; }
+    }
     async function submitCustomerOrder() {
       if (!requireLogin()) return;
       if (submittingOrder || !cart.length) return;
@@ -1218,7 +1226,7 @@
 
         const subTotal = pricing.subTotal, discount = pricing.discount, total = pricing.total;
         // عداد السحابة هو المرجع، والرقم المحلي احتياط فقط حتى لا تتكرر الأرقام أو تقفز
-        const seqNum = Number(await safeGetJson('nextOrderSeq')) || Math.max(Number(storeData.nextOrderSeq) || 0, 1001);
+        const seqNum = await reserveOrderNumber() || Number(await safeGetJson('nextOrderSeq')) || Math.max(Number(storeData.nextOrderSeq) || 0, 1001);
         const orderId = `${seqNum}-${Math.floor(100 + Math.random() * 900)}`;
         const itemsLines = cart.map(c => `• ${c.qty}x ${c.name}${c.optionsText ? ` (${c.optionsText})` : ''}${c.note ? ` [ملاحظة: ${c.note}]` : ''}`).join('\n');
         const extraDeliveryInfo = isDelivery
