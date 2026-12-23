@@ -695,7 +695,11 @@
       renderHeaderAndMode();
       renderCategoriesAndMenu();
       updateZoneBanner();
-      if (document.getElementById('cartModal').classList.contains('open')) renderCartSummary();
+      if (document.getElementById('cartModal').classList.contains('open')) {
+        const chosen = document.getElementById('checkoutPayment').value;
+        if (cart.length) { renderPayList(); if (chosen !== document.getElementById('checkoutPayment').value) showToast('طريقة الدفع اللي اخترتها توقفت، تأكد من الطريقة الجديدة'); }
+        renderCartSummary();
+      }
       if (document.getElementById('phoneHistoryModal').classList.contains('open')) renderPhoneHistoryContent();
       if (typeof window.onStoreMapCfgSync === 'function') window.onStoreMapCfgSync();
       if (typeof window.renderTracker === 'function') window.renderTracker();
@@ -833,17 +837,68 @@
       if (document.getElementById('cartModal').classList.contains('open')) renderCartSummary();
     }
 
+    // خط مباشر على رقم الإصدار: أي تغيير في لوحة التحكم يظهر خلال لحظة، والتحديث الدوري يبقى احتياطاً
+    const LITE_KEYS = STORE_KEYS.filter(k => k !== 'items'), revTime = r => String(r ?? '').split('~')[0];
+    let revStream = null, revAt = 0, revRetry = null, revQueue = [], revBusy = false, revSeq = 0, loadingStore = false;
+    function closeRevStream() { clearTimeout(revRetry); revRetry = null; if (revStream) revStream.close(); revStream = null; }
+    function openRevStream() {
+      if (typeof EventSource !== 'function' || document.hidden) return;
+      if (revStream && Date.now() - revAt > 75000) closeRevStream();
+      if (revStream || revRetry) return;
+      const es = revStream = new EventSource(`${FIREBASE_DB_URL}/meta/rev.json`); let first = true;
+      const drop = () => { if (revStream !== es) return; closeRevStream(); revRetry = setTimeout(() => { revRetry = null; openRevStream(); }, 3000); };
+      revAt = Date.now();
+      es.addEventListener('put', e => {
+        if (revStream !== es) return;
+        revAt = Date.now();
+        let rev; try { rev = JSON.parse(e.data).data; } catch (err) { return; }
+        // أول قيمة بعد فتح الخط قد تكون سبقتها تغييرات فاتتنا، فلا نعتمد على وصفها
+        revQueue.push({ rev, exact: !first }); first = false; drainRevs();
+      });
+      es.addEventListener('keep-alive', () => { revAt = Date.now(); });
+      es.addEventListener('cancel', drop); es.onerror = drop;
+    }
+    async function drainRevs() {
+      if (revBusy) return;
+      revBusy = true;
+      try {
+        while (revQueue.length) {
+          if (loadingStore || submittingOrder) { await new Promise(r => setTimeout(r, 100)); continue; }
+          const { rev, exact } = revQueue.shift();
+          if (rev === null || rev === lastStoreRev) continue;
+          const [, prev, ...rest] = String(rev).split('~'), hint = rest.join('~');
+          loadingStore = true; revSeq++;
+          try {
+            if (exact && lastFullSync && !menuStale && hint && prev === revTime(lastStoreRev)) {
+              if (hint === 'lite') { if ((await loadStoreFromCloud(LITE_KEYS)).length) continue; }
+              else if (hint.startsWith('i:')) {
+                const id = hint.slice(2), item = await getJson(`items/${encodeURIComponent(id)}`), items = (storeData.items || []).filter(i => String(i.id) !== id);
+                if (item) items.push(item);
+                applyStoreSnapshot({ ...storeData.rawFlags, items });
+              } else continue;
+              lastStoreRev = rev;
+            } else await loadFullStore(rev);
+          } catch (e) { /* يعوضه التحديث الدوري لأن رقم الإصدار لم يُسجَّل */ } finally { loadingStore = false; }
+        }
+      } finally { revBusy = false; }
+    }
+    async function loadFullStore(rev) {
+      const failed = await loadStoreFromCloud();
+      lastStoreRev = rev; menuStale = failed.includes('items');
+      if (failed.length) lastFullSync = Date.now() - (rev === null ? 0 : 1740000); // إعادة المحاولة بعد دقيقة
+    }
+
     async function syncFromFirebase() {
       if (isSyncingRemote || submittingOrder) return;
       isSyncingRemote = true;
       try {
         // المنيو يحوي صوراً كبيرة، فلا نعيد تنزيله إلا إذا تغيّر رقم الإصدار
-        const rev = await safeGetJson('meta/rev');
+        const seq = revSeq, rev = await safeGetJson('meta/rev');
         const age = Date.now() - lastFullSync;
-        if (!lastFullSync || age > (rev === null ? 60000 : 1800000) || (rev !== null && rev !== lastStoreRev)) {
-          const failed = await loadStoreFromCloud();
-          lastStoreRev = rev; menuStale = failed.includes('items');
-          if (failed.length) lastFullSync = Date.now() - (rev === null ? 0 : 1740000); // إعادة المحاولة بعد دقيقة
+        if (loadingStore || seq !== revSeq) refreshScheduledFlags(); // الخط المباشر يتكفل بالتغيير
+        else if (!lastFullSync || age > (rev === null ? 60000 : 1800000) || (rev !== null && rev !== lastStoreRev)) {
+          loadingStore = true;
+          try { await loadFullStore(rev); } finally { loadingStore = false; }
         } else refreshScheduledFlags();
         await checkPanel();
 
@@ -1630,9 +1685,10 @@
       initAuth();
     })();
 
-    readLocalStore(); updateCartBadges(); syncFromFirebase();
-    setInterval(() => { if (!document.hidden) syncFromFirebase(); }, 6000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) syncFromFirebase(); });
+    readLocalStore(); updateCartBadges(); syncFromFirebase(); openRevStream();
+    setInterval(() => { if (!document.hidden) { syncFromFirebase(); openRevStream(); } }, 6000);
+    document.addEventListener('visibilitychange', () => { closeRevStream(); if (!document.hidden) { openRevStream(); syncFromFirebase(); } });
+    window.addEventListener('pageshow', e => { if (e.persisted) { closeRevStream(); openRevStream(); syncFromFirebase(); } });
     window.addEventListener('storage', e => { if (e.key === SHARED_STATE_KEY || e.key === LEGACY_STATE_KEY) readLocalStore(); });
   </script>
 
