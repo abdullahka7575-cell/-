@@ -1,3 +1,4 @@
+const net = require('net'), tls = require('tls'), http = require('http'), https = require('https');
 const crypto = require('crypto'), admin = require('firebase-admin');
 const DB_URL = 'https://alrewaq-alennaby-default-rtdb.asia-southeast1.firebasedatabase.app';
 const SITE = 'https://alrewaqalennaby.com', ORIGINS = [SITE, 'https://www.alrewaqalennaby.com'];
@@ -26,8 +27,26 @@ function refusal(r, text) {
   for (const s of [process.env.TUWAIQ_PASS, clean(process.env.TUWAIQ_USER)]) if (s) t = t.split(s).join('***');
   return JSON.stringify({ server: r.headers.get('server'), ray: r.headers.get('cf-ray') || undefined, type: r.headers.get('content-type'), ref: r.headers.get('x-correlation-id') || undefined, retryAfter: r.headers.get('retry-after') || undefined, body: t.slice(0, 200) });
 }
+// طويق باي لا يقبل إلا اتصالاً من داخل السعودية: نمر بخادم سعودي يمرر الاتصال كما هو، والتشفير بيننا وبين طويق باي مباشرة
+function send(url, { headers, body, signal }) {
+  const [host, port, key] = clean(process.env.RELAY).split(':');
+  if (!key) return fetch(url, { method: 'POST', headers, body, signal });
+  const u = new URL(url), secure = u.protocol === 'https:';
+  return new Promise((ok, bad) => {
+    const raw = net.connect(Number(port), host), hello = `${Math.floor(Date.now() / 1000)} ${crypto.randomBytes(12).toString('hex')}`;
+    raw.on('error', bad);
+    raw.write(`${hello} ${crypto.createHmac('sha256', key).update(hello).digest('hex')}\n`);
+    const socket = secure ? tls.connect({ socket: raw, servername: u.hostname }) : raw;
+    socket.on('error', bad); raw.on('close', () => bad(new Error('relay closed')));
+    const req = (secure ? https : http).request(u, { method: 'POST', signal, createConnection: () => socket, headers: { ...headers, 'Content-Length': Buffer.byteLength(body), Connection: 'close' } }, res => {
+      const parts = []; res.on('data', c => parts.push(c)); res.on('error', bad);
+      res.on('end', () => { raw.destroy(); ok({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, headers: { get: n => [].concat(res.headers[n] ?? null)[0] }, text: async () => Buffer.concat(parts).toString('utf8') }); });
+    });
+    req.on('error', e => { raw.destroy(); bad(e); }); req.end(body);
+  });
+}
 async function call(path, body, auth) {
-  const r = await fetch(BASE + path, { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Language': 'ar', ...(auth ? { Authorization: 'Bearer ' + auth } : {}) }, body: JSON.stringify(body) });
+  const r = await send(BASE + path, { signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Language': 'ar', ...(auth ? { Authorization: 'Bearer ' + auth } : {}) }, body: JSON.stringify(body) });
   const text = await r.text().catch(() => ''); let d = {}; try { d = JSON.parse(text) || {}; } catch (e) {}
   if (!r.ok) throw Object.assign(new Error(`tuwaiq ${path} ${r.status} ${clean(d.errorCode || d.message || d.error).slice(0, 200) || refusal(r, text)}`), { status: r.status });
   return d.data || {};

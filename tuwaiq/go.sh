@@ -19,6 +19,15 @@ if [ "$1" = login ] || ! gcloud secrets describe tuwaiq-pass >/dev/null 2>&1; th
   printf %s "$TW_U" | put tuwaiq-user && printf %s "$TW_P" | put tuwaiq-pass || { echo FAILED; exit 1; }
   unset TW_P; sleep 20
 fi
+if [ "$1" = saudi ]; then
+  read -r -p "Saudi server IP: " IP; IP=$(printf %s "$IP" | tr -d ' ')
+  [[ $IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { echo "NOT AN IP"; exit 1; }
+  K=$(openssl rand -hex 24); echo "Now type the server password (hidden while typing):"
+  { echo "KEY=$K"; cat relay.sh; } | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 root@$IP bash -s || { echo "SAUDI SERVER FAILED"; exit 1; }
+  printf %s "$IP:8443:$K" | put tuwaiq-relay || { echo FAILED; exit 1; }
+  sleep 15
+fi
+RELAY=""; gcloud secrets describe tuwaiq-relay >/dev/null 2>&1 && RELAY=",RELAY=tuwaiq-relay:latest"
 NET=pay-net; SUB=pay-subnet; RT=pay-router; NAT=pay-nat; IPN=pay-ip
 have() { gcloud compute "$@" >/dev/null 2>&1; }
 make_ip() { # عنوان خروج ثابت لخادم الدفع فقط، في شبكة مستقلة
@@ -41,7 +50,7 @@ dep() { # name secrets
 }
 echo "Deploying, please wait a few minutes..."
 dep tuwaiqWebhook WEBHOOK_SECRET=tuwaiq-webhook:latest & A=$!
-dep tuwaiqPay TUWAIQ_USER=tuwaiq-user:latest,TUWAIQ_PASS=tuwaiq-pass:latest,WEBHOOK_SECRET=tuwaiq-webhook:latest "$VPC" & B=$!
+dep tuwaiqPay TUWAIQ_USER=tuwaiq-user:latest,TUWAIQ_PASS=tuwaiq-pass:latest,WEBHOOK_SECRET=tuwaiq-webhook:latest$RELAY "$VPC" & B=$!
 wait $A; X=$?; wait $B; Y=$?; [ $X$Y = 00 ] || { echo "NOT READY"; exit 1; }
 S=$(gcloud secrets versions access latest --secret=tuwaiq-webhook)
 c() { curl -s -o /dev/null -w '%{http_code}' -X POST "$@" -H 'Content-Type: application/json' -d '{"test":true}'; }
