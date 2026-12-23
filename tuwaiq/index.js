@@ -20,10 +20,16 @@ const okId = s => /^[\w-]{3,100}$/.test(s);
 
 // ---------- طويق باي ----------
 let token = null;
+// رفض بلا سبب مكتوب: نسجل من رد علينا (جدار حماية أم نظامهم نفسه) دون أي بيانات دخول
+function refusal(r, text) {
+  let t = text.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  for (const s of [process.env.TUWAIQ_PASS, clean(process.env.TUWAIQ_USER)]) if (s) t = t.split(s).join('***');
+  return JSON.stringify({ server: r.headers.get('server'), ray: r.headers.get('cf-ray') || undefined, type: r.headers.get('content-type'), ref: r.headers.get('x-correlation-id') || undefined, retryAfter: r.headers.get('retry-after') || undefined, body: t.slice(0, 200) });
+}
 async function call(path, body, auth) {
   const r = await fetch(BASE + path, { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Language': 'ar', ...(auth ? { Authorization: 'Bearer ' + auth } : {}) }, body: JSON.stringify(body) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(`tuwaiq ${path} ${r.status} ${clean(d.errorCode || d.message || d.error).slice(0, 200)}`), { status: r.status });
+  const text = await r.text().catch(() => ''); let d = {}; try { d = JSON.parse(text) || {}; } catch (e) {}
+  if (!r.ok) throw Object.assign(new Error(`tuwaiq ${path} ${r.status} ${clean(d.errorCode || d.message || d.error).slice(0, 200) || refusal(r, text)}`), { status: r.status });
   return d.data || {};
 }
 async function login() {
@@ -43,6 +49,12 @@ exports.tuwaiqPay = async (req, res) => {
   if (ORIGINS.includes(origin)) res.set({ 'Access-Control-Allow-Origin': origin, Vary: 'Origin', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Max-Age': '3600' });
   if (req.method === 'OPTIONS') return res.status(204).send('');
   const fail = (code, error) => res.status(code).json({ error });
+  // فحص يشغله سكربت التركيب فقط: هل يقبل طويق باي دخول الخادم الآن؟
+  const secret = clean(process.env.WEBHOOK_SECRET), given = req.get('X-Alrewaq-Secret');
+  if (req.method === 'POST' && given && secret.length >= 20 && crypto.timingSafeEqual(sha(secret), sha(clean(given)))) {
+    const ip = await fetch('https://checkip.amazonaws.com', { signal: AbortSignal.timeout(5000) }).then(r => r.text()).then(clean).catch(() => '?');
+    try { await login(); return res.json({ login: 'OK', ip }); } catch (e) { return res.json({ login: 'FAILED', ip, why: e.message }); }
+  }
   if (req.method !== 'POST') return fail(405, 'METHOD');
   let user;
   try { user = await admin.auth().verifyIdToken(clean(req.get('authorization')).replace(/^Bearer /, '')); } catch (e) { return fail(401, 'LOGIN'); }

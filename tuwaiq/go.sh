@@ -26,9 +26,13 @@ dep() { # name secrets
 }
 echo "Deploying, please wait a few minutes..."
 dep tuwaiqWebhook WEBHOOK_SECRET=tuwaiq-webhook:latest & A=$!
-dep tuwaiqPay TUWAIQ_USER=tuwaiq-user:latest,TUWAIQ_PASS=tuwaiq-pass:latest & B=$!
+dep tuwaiqPay TUWAIQ_USER=tuwaiq-user:latest,TUWAIQ_PASS=tuwaiq-pass:latest,WEBHOOK_SECRET=tuwaiq-webhook:latest & B=$!
 wait $A; X=$?; wait $B; Y=$?; [ $X$Y = 00 ] || { echo "NOT READY"; exit 1; }
 S=$(gcloud secrets versions access latest --secret=tuwaiq-webhook)
 c() { curl -s -o /dev/null -w '%{http_code}' -X POST "$@" -H 'Content-Type: application/json' -d '{"test":true}'; }
 K="$(c $H/tuwaiqWebhook -H "X-Alrewaq-Secret: $S") $(c $H/tuwaiqWebhook -H 'X-Alrewaq-Secret: wrong') $(c $H/tuwaiqPay)"
 echo; echo "CHECK $K"; [ "$K" = "200 401 401" ] && echo READY || echo "NOT READY"
+echo; echo "Tuwaiq login from here:"
+TW_U="$(gcloud secrets versions access latest --secret=tuwaiq-user)" TW_P="$(gcloud secrets versions access latest --secret=tuwaiq-pass)" node login-check.js
+echo "Tuwaiq login from the server:"
+for i in 1 2; do curl -s -m 60 -X POST $H/tuwaiqPay -H "X-Alrewaq-Secret: $S" -H 'Content-Type: application/json' -d '{}'; echo; sleep 4; done
