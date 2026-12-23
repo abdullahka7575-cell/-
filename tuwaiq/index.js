@@ -48,7 +48,7 @@ function send(url, { headers, body, signal }) {
 async function call(path, body, auth) {
   const r = await send(BASE + path, { signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Language': 'ar', ...(auth ? { Authorization: 'Bearer ' + auth } : {}) }, body: JSON.stringify(body) });
   const text = await r.text().catch(() => ''); let d = {}; try { d = JSON.parse(text) || {}; } catch (e) {}
-  if (!r.ok) throw Object.assign(new Error(`tuwaiq ${path} ${r.status} ${clean(d.errorCode || d.message || d.error).slice(0, 200) || refusal(r, text)}`), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(`tuwaiq ${path} ${r.status} ${clean(d.errorCode || d.message || d.error).slice(0, 200) || refusal(r, text)}`), { status: r.status, badToken: r.status === 401 || (r.status === 403 && /TOKEN/i.test(clean(d.errorCode || d.message || d.error))) });
   return d.data || {};
 }
 async function login() {
@@ -56,10 +56,15 @@ async function login() {
   if (!d.access_token) throw new Error('tuwaiq login: no token');
   return token = d.access_token;
 }
+// دخول واحد مشترك للطلبات المتزامنة. التصريح ينتهي بسرعة أو بدخول جديد للحساب، ويرد طويق باي عندها 403 EXPIRED_TOKEN
+let logging = null;
+const freshToken = () => logging || (logging = login().finally(() => { logging = null; }));
 async function createBill(body) {
-  const had = token;
-  try { return await call('/api/v1/integration/bills', body, token || await login()); }
-  catch (e) { if (e.status !== 401 || !had) throw e; return call('/api/v1/integration/bills', body, await login()); }
+  for (let n = 1; ; n++) {
+    const used = token || await freshToken();
+    try { return await call('/api/v1/integration/bills', body, used); }
+    catch (e) { if (!e.badToken || n === 3) throw e; if (token === used) token = null; }
+  }
 }
 
 // ---------- العميل يطلب رابط الدفع أو يحوّل إلى كاش ----------
