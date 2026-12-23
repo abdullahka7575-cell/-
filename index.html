@@ -716,8 +716,10 @@
     }
     async function safeGetJson(path) { try { return await getJson(path); } catch (e) { return null; } }
 
-    // الدفع الإلكتروني بعد قبول المطعم. يُفعّل (true) بعد ربط بوابة الدفع وتجهيز startOnlinePayment
-    const ONLINE_PAY = false, PAY_WINDOW = 600000;
+    // الدفع الإلكتروني بعد قبول المطعم. يُشغَّل من لوحة التحكم (settings/onlinePay)، أو للتجربة فقط بفتح الموقع مع ?pay=test
+    const PAY_API = 'https://asia-southeast1-alrewaq-alennaby.cloudfunctions.net/tuwaiqPay', PAY_WINDOW = 600000;
+    try { if (new URLSearchParams(location.search).get('pay') === 'test') sessionStorage.setItem('ALREWAQ_PAY_TEST', '1'); } catch (e) {}
+    function onlinePayOn() { try { if (sessionStorage.getItem('ALREWAQ_PAY_TEST')) return true; } catch (e) {} return (storeData.settings || {}).onlinePay === true; }
     function isOnlineOrder(o) { return Boolean(o && o.payment && o.payment.method === 'دفع إلكتروني' && Number(o.total) > 0); }
     function isPaidOrder(o) { return Boolean(o && o.payment && o.payment.status === 'CAPTURED'); }
     function paySecondsLeft(until) { return Math.max(0, Math.ceil((until - Date.now() - (clockSkew || 0)) / 1000)); }
@@ -729,16 +731,33 @@
       });
     }
     setInterval(paintPayClocks, 1000);
-    async function startOnlinePayment(id) { showToast('الدفع الإلكتروني غير متاح حالياً'); }
+    const PAY_ERRORS = { PAID: 'وصلنا دفعك، المطعم بيبدأ التجهيز', EXPIRED: 'انتهى وقت الدفع لهذا الطلب', NOT_WAITING: 'هذا الطلب ما عاد ينتظر الدفع', BUSY: 'لحظات، نجهز صفحة الدفع. اضغط مرة ثانية بعد شوي', LOGIN: 'سجّل دخولك من جديد ثم أعد المحاولة', GATEWAY: 'بوابة الدفع ما ردت. أعد المحاولة، أو اختر الدفع كاش' };
+    async function payApi(id, action) {
+      const token = await currentUser.getIdToken();
+      const r = await NATIVE_FETCH(PAY_API, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ orderId: String(id), action }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw Object.assign(new Error(d.error || 'HTTP'), { code: d.error });
+      return d;
+    }
+    let payOpening = false;
+    window.addEventListener('pageshow', () => { payOpening = false; });
+    async function startOnlinePayment(id) {
+      if (payOpening) return;
+      payOpening = true; showToast('نفتح لك صفحة الدفع...');
+      try {
+        const d = await payApi(id, 'pay');
+        if (!/^https:\/\//.test(d.link || '')) throw new Error('LINK');
+        location.href = d.link;
+        setTimeout(() => { payOpening = false; }, 8000);
+      } catch (e) { payOpening = false; showToast(PAY_ERRORS[e.code] || 'تعذر فتح صفحة الدفع، تأكد من الاتصال وأعد المحاولة'); syncFromFirebase(); }
+    }
     async function switchToCash(id) {
       if (!confirm('تبي تدفع كاش عند الاستلام؟ بيبدأ المطعم تجهيز طلبك.')) return;
       try {
-        const token = await currentUser.getIdToken();
-        const r = await NATIVE_FETCH(`${FIREBASE_DB_URL}/orders/${encodeURIComponent(id)}/switchCash.json?auth=${encodeURIComponent(token)}`, { method: 'PUT', body: 'true' });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
+        await payApi(id, 'cash');
         (storeData.orders || []).forEach(o => { if (String(o.id) === String(id)) { o.switchCash = true; saveLocalOrder(o); } });
         window.renderTracker(); showToast('تم، بلّغنا المطعم أن الدفع كاش');
-      } catch (e) { showToast('تعذر التحويل، أعد المحاولة أو تواصل مع المطعم'); }
+      } catch (e) { showToast(PAY_ERRORS[e.code] || 'تعذر التحويل، أعد المحاولة أو تواصل مع المطعم'); }
     }
     const STATUS_RANK = { NEW: 0, AWAITING: 0.5, PREPARING: 1, READY: 2, OUT: 2, DONE: 3, REJECTED: 3 };
     // سجل التتبع قد يتأخر عن الطلب نفسه، فلا نرجع بالحالة إلى الخلف
@@ -746,7 +765,8 @@
       if (!o || !tr) return false;
       let changed = false;
       if (tr.status && tr.status !== o.status && (STATUS_RANK[tr.status] ?? -1) >= (STATUS_RANK[o.status] ?? 0) && STATUS_RANK[o.status] !== 3) { o.status = tr.status; changed = true; }
-      ['payAskedAt', 'rejectReason'].forEach(k => { if (tr[k] && tr[k] !== o[k]) { o[k] = tr[k]; changed = true; } });
+      if (tr.paid === true && o.payment && o.payment.status === 'UNPAID') { o.payment = { ...o.payment, status: 'CAPTURED' }; changed = true; }
+      ['payAskedAt', 'payUntil', 'rejectReason'].forEach(k => { if (tr[k] && tr[k] !== o[k]) { o[k] = tr[k]; changed = true; } });
       if (tr.assignedDriverName && tr.assignedDriverName !== o.assignedDriverName) { o.assignedDriverName = tr.assignedDriverName; changed = true; }
       return changed;
     }
@@ -1115,7 +1135,9 @@
     function cartImg(c) { const it = storeData.items.find(i => i && i.id === c.itemId); return it && it.image ? `<img src="${escapeHtml(it.image)}" alt="" />` : ''; }
     function renderPayList() {
       const sel = document.getElementById('checkoutPayment'), online = sel.options[2];
-      if (ONLINE_PAY) { online.disabled = false; online.textContent = 'دفع إلكتروني، تدفع بعد ما يقبل المطعم طلبك'; }
+      const on = onlinePayOn(); online.disabled = !on;
+      online.textContent = on ? 'دفع إلكتروني: مدى، فيزا، ماستركارد، Apple Pay. تدفع بعد ما يقبل المطعم طلبك' : 'دفع إلكتروني (قريباً)';
+      if (!on && online.selected) sel.selectedIndex = 0;
       document.getElementById('payList').innerHTML = [...sel.options].map((o, i) => `<label class="pay ${o.disabled ? 'off' : ''}"><input type="radio" name="payChoice" ${o.selected ? 'checked' : ''} ${o.disabled ? 'disabled' : ''} onchange="document.getElementById('checkoutPayment').selectedIndex = ${i}" />${escapeHtml(o.textContent)}</label>`).join('');
     }
     function renderCartModal() {
@@ -1303,6 +1325,7 @@
         const custName = document.getElementById('checkoutCustomerName').value.trim() || 'عميل الرواق';
         const custPhone = (document.getElementById('checkoutCustomerPhone').value || document.getElementById('quickPhone').value || loggedPhone || '').trim();
         const paymentMethod = document.getElementById('checkoutPayment').value;
+        if (paymentMethod === 'دفع إلكتروني' && !onlinePayOn()) { renderPayList(); showToast('الدفع الإلكتروني متوقف الحين، اختر طريقة ثانية'); return; }
         if (normalizePhone(custPhone).length < 9) { showToast('يرجى إدخال رقم الجوال (إلزامي)'); return; }
 
         let districtName = 'استلام من الفرع', mapLink = '', houseDetails = '', deliveryFee = 0, coords = null;
@@ -1701,13 +1724,14 @@
   (function () {
     var ST = { NEW: 'بانتظار القبول', AWAITING: 'بانتظار الدفع', PREPARING: 'قيد التحضير', READY: 'جاهز للاستلام', OUT: 'مع المندوب', DONE: 'تم التسليم', REJECTED: 'مرفوض' };
     var D_STEPS = ['NEW', 'PREPARING', 'OUT', 'DONE'], P_STEPS = ['NEW', 'PREPARING', 'READY', 'DONE'];
-    var activeId = null, poll = null, askedIds = {}, shown = {}, streams = {};
+    var activeId = null, poll = null, backFrom = null, askedIds = {}, shown = {}, streams = {};
     function stepsOf(o) { var s = o.type === 'PICKUP' ? P_STEPS : D_STEPS; return isOnlineOrder(o) ? ['NEW', 'AWAITING'].concat(s.slice(1)) : s; }
     function payBox(o) {
       if (norm(o.status) !== 'AWAITING') return '';
       if (isPaidOrder(o)) return '<div class="pay-now done"><strong>وصلنا الدفع، شكراً لك</strong><span>المطعم بيبدأ تجهيز طلبك الحين.</span></div>';
       if (o.switchCash) return '<div class="pay-now done"><strong>الدفع كاش عند الاستلام</strong><span>المطعم بيبدأ تجهيز طلبك الحين.</span></div>';
-      var id = escapeHtml(o.id), until = (Number(o.payAskedAt) || Date.now()) + PAY_WINDOW;
+      var id = escapeHtml(o.id), until = Number(o.payUntil) || (Number(o.payAskedAt) || Date.now()) + PAY_WINDOW;
+      if (backFrom === String(o.id)) return '<div class="pay-now done"><strong>نتأكد من وصول الدفع</strong><span>لحظات ويتحدث طلبك هنا لحاله. لا تدفع مرة ثانية.</span></div>';
       return '<div class="pay-now"><div class="pay-top"><strong>المطعم قبل طلبك، كمّل الدفع</strong><b dir="ltr" data-pay-until="' + until + '"></b></div><span class="pay-hint">إذا انتهى الوقت بدون دفع، يتلغى الطلب.</span><span class="pay-over">انتهى وقت الدفع، والطلب بيتلغى.</span><button type="button" class="btn-primary" onclick="event.stopPropagation(); startOnlinePayment(\'' + id + '\')">ادفع الآن، ' + Number(o.total || 0) + ' ر.س</button><button type="button" class="btn-secondary" onclick="event.stopPropagation(); switchToCash(\'' + id + '\')">أبي أدفع كاش عند الاستلام</button></div>';
     }
     function rejectText(o) { return isPaidOrder(o) ? 'وصل دفعك بعد إلغاء الطلب، وبيرجع لك المبلغ كامل.' : (o.rejectReason === 'PAYMENT_TIMEOUT' ? 'ما تم الدفع خلال 10 دقايق. تقدر تعيد الطلب من صفحة طلباتي.' : 'نعتذر، لم يتمكن المطعم من قبول الطلب.'); }
@@ -1810,6 +1834,16 @@
     m.onclick = function (e) { if (e.target.id === 'trackModal') closeModal('trackModal'); };
     m.innerHTML = '<div class="modal-box track-big"><div class="modal-header"><h3 style="margin:0;">تتبع الطلب</h3><button type="button" class="btn-secondary" aria-label="إغلاق" onclick="closeModal(\'trackModal\')">✕</button></div><div id="trackBody" style="flex:1;"></div></div>';
     document.body.appendChild(m);
+    // الرجوع من صفحة الدفع لا يعني أن المبلغ وصل: ننتظر تأكيد البوابة
+    try {
+      var back = new URLSearchParams(location.search).get('paid');
+      if (back) {
+        history.replaceState(null, '', location.pathname);
+        backFrom = back; askedIds[back] = 1;
+        setTimeout(function () { backFrom = null; renderTracker(); }, 90000);
+        var tries = 0, t = setInterval(function () { if (mine().some(function (o) { return String(o.id) === back; })) { clearInterval(t); window.openTrackModal(back); } else if (++tries > 20) clearInterval(t); }, 500);
+      }
+    } catch (e) {}
     renderTracker();
   })();
   </script>
