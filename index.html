@@ -123,7 +123,8 @@
     #deliveryMap { height:min(44dvh,360px); border-radius:16px; margin-top:12px; position:relative; z-index:1; background:#eee7e4; } .leaflet-container { font-family:inherit; }
     .toast { position:fixed; z-index:300; top:calc(14px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 32px); background:var(--text); color:#fff; padding:12px 20px; border-radius:14px; font-size:14px; font-weight:500; display:none; text-align:center; }
 
-    .install { display:flex; flex-wrap:wrap; align-items:center; gap:12px 14px; background:var(--surface-soft); border-radius:20px; padding:16px; margin-top:34px; } .install img { width:56px; height:56px; border-radius:14px; } .install > div { flex:1 1 190px; } .install strong { display:block; font:700 16px/1.5 var(--head); } .install span { color:var(--muted); font-size:14px; } .install button { flex:none; min-height:46px; padding:0 20px; } #installBox + .site-foot { margin-top:34px; }
+    .hero-acts { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; } .hero-acts button { display:inline-flex; align-items:center; gap:8px; min-height:46px; padding:0 16px; border-radius:99px; background:#4c050a; color:#fff; font-size:15px; font-weight:700; } .hero-acts #howBtn { background:#fff; color:var(--maroon); } .hero-acts .i { width:22px; height:22px; }
+    #howModal .modal-box { max-width:440px; } #howVideo { display:block; width:auto; max-width:100%; height:min(72vh,720px); aspect-ratio:9/16; margin:0 auto; border-radius:16px; background:#4c050a; }
     .install-steps { margin:0; padding:0 24px 12px 0; display:grid; gap:14px; font-size:16px; } .install-steps svg { width:22px; height:22px; vertical-align:-5px; color:var(--maroon); }
     .site-foot { background:var(--maroon-dark); color:#fff; margin-top:46px; padding:34px 0 calc(110px + env(safe-area-inset-bottom)); font-size:14px; } .site-foot a { color:#fff; }
     .foot-grid { display:grid; gap:26px; } .site-foot h2 { font-size:18px; margin-bottom:8px; } .foot-links { display:flex; flex-wrap:wrap; gap:4px 20px; } .foot-links a { padding:6px 0; }
@@ -169,6 +170,10 @@
         <h1>ورق عنب وبوكسات المناسبات</h1>
         <p>ملفوف، منتو، فتة، سمبوسة وكبة</p>
         <div class="status-badges" id="headerBadges"></div>
+        <div class="hero-acts">
+          <button id="howBtn" type="button" onclick="openHowTo()" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.500"/><path d="M10 8.500l5.500 3.500-5.500 3.500z" fill="currentColor"/></svg>كيف تطلب؟</button>
+          <button id="installBox" type="button" onclick="installApp()" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.500" width="12" height="19" rx="3"/><path d="M12 8v7M8.500 11.500h7"/></svg>أضفه لشاشتك</button>
+        </div>
       </div>
     </div>
     <img class="hero-img" src="hero.webp" alt="ورق عنب وملفوف وكبة ومنتو من الرواق العنابي" width="1300" height="737" />
@@ -186,8 +191,6 @@
     <nav class="cat-tabs" id="categoryTabs" aria-label="أقسام المنيو"></nav>
     <main id="menuContainer"></main>
   </div>
-
-  <section class="container" id="installBox" hidden><div class="install"><img src="icon-192.png" alt="" loading="lazy" /><div><strong>خل الرواق العنابي على شاشتك</strong><span>تفتحه بضغطة مثل التطبيق، بدون تحميل من المتجر.</span></div><button type="button" class="btn-primary" onclick="installApp()">أضفه لشاشتي</button></div></section>
 
   <footer class="site-foot" id="siteFooter">
     <div class="container foot-grid">
@@ -297,6 +300,13 @@
         <button id="logoutPhoneBtn" type="button" class="btn-danger" style="display:none;" onclick="logoutPhone()">تسجيل الخروج</button>
       </div>
       <div id="phoneHistoryList"></div>
+    </div>
+  </div>
+
+  <div id="howModal" class="modal-backdrop" onclick="backdropClose(event, 'howModal')">
+    <div class="modal-box">
+      <div class="modal-header"><h3>كيف تطلب؟</h3><button type="button" class="btn-secondary" aria-label="إغلاق" onclick="closeModal('howModal')">✕</button></div>
+      <video id="howVideo" controls playsinline preload="none"></video>
     </div>
   </div>
 
@@ -1195,6 +1205,15 @@
     let installPrompt = null;
     const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const IS_INSTALLED = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    // مقطع شرح الطلب: لا يُحمّل إلا عند الضغط. الزر يختفي إذا كان الاسم فارغاً
+    const HOW_VIDEO = '';
+    document.getElementById('howBtn').hidden = !HOW_VIDEO;
+    function openHowTo() {
+      const v = document.getElementById('howVideo');
+      if (!v.getAttribute('src')) { v.poster = HOW_VIDEO.replace(/\.mp4$/, '.jpg'); v.src = HOW_VIDEO; }
+      document.getElementById('howModal').classList.add('open'); v.currentTime = 0;
+      const p = v.play(); if (p) p.catch(() => {});
+    }
     function paintInstall() { document.getElementById('installBox').hidden = IS_INSTALLED || !(IS_IOS || /Android/.test(navigator.userAgent) || installPrompt); }
     window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; paintInstall(); });
     window.addEventListener('appinstalled', () => { document.getElementById('installBox').hidden = true; closeModal('installModal'); });
@@ -1209,7 +1228,7 @@
       document.getElementById('installModal').classList.add('open');
     }
     paintInstall();
-    function closeModal(id) { const el = document.getElementById(id); if (el) el.classList.remove('open'); }
+    function closeModal(id) { const el = document.getElementById(id); if (el) el.classList.remove('open'); if (id === 'howModal') document.getElementById('howVideo').pause(); }
     function backdropClose(e, id) { if (e.target && e.target.id === id) closeModal(id); }
 
     function changeCartQty(idx, delta) {
