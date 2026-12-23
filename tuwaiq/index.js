@@ -145,7 +145,11 @@ async function applyPayment(raw) {
   // الدليل يذكر PAID، والإشعار الحقيقي يصل بـ APPROVED. حالة العملية نفسها شرط في الحالتين
   if (!['PAID', 'APPROVED'].includes(td.bill.status) || !['PENDING_SETTLEMENT', 'SETTLED'].includes(td.transactionStatus)) return 'NOT_PAID';
   const [pay, o] = await Promise.all([get('payments/' + id), get('orders/' + id)]);
-  if (!pay || String(pay.billId) !== String(td.bill.id) || Number(pay.amount) !== Number(td.bill.amount) || (td.bill.currency && td.bill.currency.code !== 'SAR')) return 'MISMATCH';
+  // الفاتورة أنشأناها نحن: رقم العملية ورقم الفاتورة والمبلغ تكفي. صيغة العملة عندهم تختلف عن الدليل فنسجلها فقط
+  if (!pay) return 'MISMATCH_NO_BILL';
+  if (String(pay.billId) !== String(td.bill.id)) return 'MISMATCH_BILL';
+  if (!(Number(td.bill.amount) > 0) || Number(pay.amount) !== Number(td.bill.amount)) return 'MISMATCH_AMOUNT';
+  if (!td.bill.currency || td.bill.currency.code !== 'SAR') console.log('currency', JSON.stringify(td.bill.currency || null).slice(0, 150));
   const up = { [`payments/${id}/paidAt`]: pay.paidAt || NOW };
   if (!o) { await db().ref().update(up); return 'ORDER_GONE'; }
   if (!['CAPTURED', 'REFUNDED'].includes((o.payment || {}).status)) Object.assign(up, { [`orders/${id}/payment/status`]: 'CAPTURED', [`orders/${id}/payment/paidAt`]: NOW, [`orders/${id}/payment/transactionId`]: tx, [`orders/${id}/payment/billId`]: td.bill.id, [`orderTracking/${id}/paid`]: true });
@@ -162,7 +166,7 @@ exports.tuwaiqWebhook = async (req, res) => {
     // يشغله سكربت التركيب فقط: يعيد قراءة الإشعارات المحفوظة التي لم تُقبل
     if (req.body && req.body.replay === true) {
       const out = {};
-      for (const [k, e] of Object.entries(await get('paymentEvents') || {})) if (e.result === 'NOT_PAID') { const r = await applyPayment(e.raw); if (r !== 'NOT_PAID') { await db().ref(`paymentEvents/${k}/result`).set(r); out[r] = (out[r] || 0) + 1; } }
+      for (const [k, e] of Object.entries(await get('paymentEvents') || {})) if (['NOT_PAID', 'MISMATCH'].includes(e.result)) { const r = await applyPayment(e.raw); if (r !== e.result) { await db().ref(`paymentEvents/${k}/result`).set(r); out[r] = (out[r] || 0) + 1; } }
       return res.json({ replayed: out });
     }
     const result = await applyPayment(raw);
