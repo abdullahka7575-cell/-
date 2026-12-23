@@ -142,7 +142,8 @@ async function applyPayment(raw) {
   if (!tx || tx.length > 500) return 'BAD_TX';
   const id = await get('paymentTx/' + txKey(tx));
   if (!id) return 'UNKNOWN_TX';
-  if (td.bill.status !== 'PAID' || !['PENDING_SETTLEMENT', 'SETTLED'].includes(td.transactionStatus)) return 'NOT_PAID';
+  // الدليل يذكر PAID، والإشعار الحقيقي يصل بـ APPROVED. حالة العملية نفسها شرط في الحالتين
+  if (!['PAID', 'APPROVED'].includes(td.bill.status) || !['PENDING_SETTLEMENT', 'SETTLED'].includes(td.transactionStatus)) return 'NOT_PAID';
   const [pay, o] = await Promise.all([get('payments/' + id), get('orders/' + id)]);
   if (!pay || String(pay.billId) !== String(td.bill.id) || Number(pay.amount) !== Number(td.bill.amount) || (td.bill.currency && td.bill.currency.code !== 'SAR')) return 'MISMATCH';
   const up = { [`payments/${id}/paidAt`]: pay.paidAt || NOW };
@@ -158,6 +159,12 @@ exports.tuwaiqWebhook = async (req, res) => {
   const raw = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body || {});
   if (raw.length > 50000) return res.status(413).send('too large');
   try {
+    // يشغله سكربت التركيب فقط: يعيد قراءة الإشعارات المحفوظة التي لم تُقبل
+    if (req.body && req.body.replay === true) {
+      const out = {};
+      for (const [k, e] of Object.entries(await get('paymentEvents') || {})) if (e.result === 'NOT_PAID') { const r = await applyPayment(e.raw); if (r !== 'NOT_PAID') { await db().ref(`paymentEvents/${k}/result`).set(r); out[r] = (out[r] || 0) + 1; } }
+      return res.json({ replayed: out });
+    }
     const result = await applyPayment(raw);
     if (result !== 'OK') console.error('webhook', result);
     await db().ref('paymentEvents/' + sha(raw).toString('hex').slice(0, 32)).update({ at: NOW, raw, result });

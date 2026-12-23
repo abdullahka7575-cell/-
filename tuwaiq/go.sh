@@ -76,3 +76,5 @@ echo; echo "CHECK $K"; [ "$K" = "200 401 401" ] && echo READY || echo "NOT READY
 echo; [ -n "$FIXED" ] && echo "YOUR FIXED IP: $FIXED"
 echo "Tuwaiq login from the server:"
 curl -s -m 60 -X POST $H/tuwaiqPay -H "X-Alrewaq-Secret: $S" -H 'Content-Type: application/json' -d '{}'; echo
+echo "Saved payments check:"
+curl -s -m 60 -X POST $H/tuwaiqWebhook -H "X-Alrewaq-Secret: $S" -H 'Content-Type: application/json' -d '{"replay":true}'; echo
