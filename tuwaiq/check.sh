@@ -1,4 +1,4 @@
-# فحص للقراءة فقط: هل وصل إشعار طويق باي، وماذا رد عليه الخادم؟ لا يعرض أسراراً ولا بيانات عملاء
+# فحص للقراءة: هل وصل إشعار طويق باي، وماذا رد عليه الخادم؟ لا يعرض أسراراً ولا بيانات عملاء. مع replay يعيد قراءة الإشعارات المرفوضة
 P=alrewaq-alennaby; D=https://$P-default-rtdb.asia-southeast1.firebasedatabase.app
 gcloud config set project $P -q 2>/dev/null
 echo "== WEBHOOK CALLS (time status agent)"
@@ -21,3 +21,14 @@ for e in sorted(d.values(), key=lambda e:e.get("at",0))[-5:]:
     print(e.get("result"), "| bill", b.get("id"), b.get("status"), b.get("amount"), "| tx", t.get("transactionStatus"), "len", len(str(t.get("transactionId") or "")))
 print(len(d),"events")'
 echo "== SECRET LENGTH: $(gcloud secrets versions access latest --secret=tuwaiq-webhook | tr -d '\n' | wc -c)"
+echo "== NEW CODE DOWNLOADED: $(grep -c MISMATCH_BILL ~/tuwaiq/index.js 2>/dev/null)"
+echo "== PAID BILLS (order status payment)"
+q payments | python3 -c '
+import json,sys
+for k,v in (json.load(sys.stdin) or {}).items():
+    if isinstance(v,dict): print(k, v.get("billId"), "PAID" if v.get("paidAt") else "not paid")' | tail -6 | while read -r id rest; do
+  echo "$id $rest | order $(q "orders/$id/status") $(q "orders/$id/payment/status")"; done
+if [ "$1" = replay ]; then
+  S=$(gcloud secrets versions access latest --secret=tuwaiq-webhook)
+  echo "== REPLAY"; curl -s -m 60 -X POST https://asia-southeast1-$P.cloudfunctions.net/tuwaiqWebhook -H "X-Alrewaq-Secret: $S" -H 'Content-Type: application/json' -d '{"replay":true}'; echo
+fi
