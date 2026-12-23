@@ -1113,8 +1113,8 @@
       document.querySelector('#productModal .modal-box').scrollTop = 0;
     }
 
-    // الكميات الكثيرة (أكثر من 10 أحجام بسعر) تظهر بزر زيادة ونقصان بدل قائمة طويلة
-    function isQtySteps(g) { return Boolean(g.priced) && Number(g.maxSelect) === 1 && Number(g.minSelect) > 0 && toArr(g.choices).length > 10; }
+    // الكميات الكثيرة (10 أحجام أو أكثر بسعر) تظهر بزر زيادة ونقصان بدل قائمة طويلة
+    function isQtySteps(g) { return Boolean(g.priced) && Number(g.maxSelect) === 1 && Number(g.minSelect) > 0 && toArr(g.choices).length >= 10; }
     function qtySteps(g, gIdx, at) {
       const ch = toArr(g.choices), n = c => parseInt(choiceLabel(c), 10), cal = Math.round(Number(currentProduct.calories || 0) * n(ch[at]) / n(ch[0]));
       return `<div class="step"><button type="button" aria-label="أقل" ${at < 1 ? 'disabled' : ''} onclick="setModalStep(${gIdx}, ${at - 1})">−</button>
