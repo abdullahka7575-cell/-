@@ -8,6 +8,13 @@ const db = () => admin.database(), NOW = admin.database.ServerValue.TIMESTAMP;
 const sha = s => crypto.createHash('sha256').update(s).digest();
 const clean = s => String(s || '').trim();
 const get = async p => (await db().ref(p).get()).val();
+// أرقام العمليات قد تحوي رموزاً لا تقبلها قاعدة البيانات كمفتاح، فنخزنها مختصرة
+const txKey = tx => sha(tx).toString('hex').slice(0, 40);
+// الدليل يذكر رابطاً كاملاً، وقد يصل بدون https أو بـ http
+function payLink(v) {
+  const s = clean(v); if (!s) return null;
+  try { const u = new URL(/^https?:\/\//i.test(s) ? s : 'https://' + s.replace(/^\/\//, '')); if (!/^https?:$/.test(u.protocol) || !u.hostname.includes('.')) return null; u.protocol = 'https:'; return u.href; } catch (e) { return null; }
+}
 const okId = s => /^[\w-]{3,100}$/.test(s);
 
 // ---------- طويق باي ----------
@@ -67,11 +74,13 @@ exports.tuwaiqPay = async (req, res) => {
       if (!(amount > 0)) throw new Error('bad amount');
       const phone = user.phone_number || '+966' + clean(o.phone).replace(/\D/g, '').replace(/^(00966|966|0)/, '');
       const b = await createBill({ amount, supportedPaymentMethods: METHODS, description: `طلب رقم #${clean(o.displayId || id)} - الرواق العنابي`, customerName: (clean(String(o.customer || '').split('(')[0]) || 'عميل الرواق').slice(0, 100), customerMobilePhone: phone, includeVat: false, continueWithMaxCharge: false, english: false, redirectUrl: `${SITE}/?paid=${encodeURIComponent(id)}` });
-      const tx = clean(b.transactionId);
-      if (!/^https:\/\//.test(b.link || '') || !okId(tx) || !b.billId || Number(b.amount) !== amount) throw new Error('unexpected bill ' + JSON.stringify({ tx: !!tx, link: !!b.link, billId: b.billId, amount: b.amount }));
+      const tx = clean(b.transactionId), link = payLink(b.link);
+      const shape = JSON.stringify({ billId: b.billId, amount: b.amount, txLength: tx.length, txSymbols: tx.replace(/[\w-]/g, '').slice(0, 10), linkStart: clean(b.link).slice(0, 40) });
+      if (!link || !tx || tx.length > 500 || !b.billId || Number(b.amount) !== amount) throw new Error('unexpected bill ' + shape);
+      console.log('bill', id, shape);
       const life = Date.parse(b.expireDate) - Date.parse(b.createdAt), until = Date.now() + (life >= 60000 && life <= 3600000 ? life : 900000);
-      await db().ref().update({ [`payments/${id}`]: { link: b.link, until, amount, billId: b.billId, transactionId: tx, uid: user.uid, createdAt: NOW }, [`paymentTx/${tx}`]: id, [`orders/${id}/payUntil`]: until, [`orderTracking/${id}/payUntil`]: until });
-      return res.json({ link: b.link, until });
+      await db().ref().update({ [`payments/${id}`]: { link, until, amount, billId: b.billId, transactionId: tx, uid: user.uid, createdAt: NOW }, [`paymentTx/${txKey(tx)}`]: id, [`orders/${id}/payUntil`]: until, [`orderTracking/${id}/payUntil`]: until });
+      return res.json({ link, until });
     } catch (e) { await slot.transaction(c => (c && c.lock === lock ? null : c === null ? null : undefined)).catch(() => {}); throw e; }
   } catch (e) { console.error('pay', id, e.message); return fail(502, 'GATEWAY'); }
 };
@@ -81,8 +90,8 @@ async function applyPayment(raw) {
   let td; try { td = JSON.parse(raw).transactionDetails; } catch (e) { return 'NOT_JSON'; }
   if (!td || !td.bill) return 'NO_DETAILS';
   const tx = clean(td.transactionId);
-  if (!okId(tx)) return 'BAD_TX';
-  const id = await get('paymentTx/' + tx);
+  if (!tx || tx.length > 500) return 'BAD_TX';
+  const id = await get('paymentTx/' + txKey(tx));
   if (!id) return 'UNKNOWN_TX';
   if (td.bill.status !== 'PAID' || !['PENDING_SETTLEMENT', 'SETTLED'].includes(td.transactionStatus)) return 'NOT_PAID';
   const [pay, o] = await Promise.all([get('payments/' + id), get('orders/' + id)]);
