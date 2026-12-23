@@ -26,9 +26,9 @@ if [ "$1" = saudi ]; then
   open 22 || { echo "PORT 22 CLOSED"; exit 1; }
   O="-o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"; W="root@$IP bash -s"
   # ملف المفتاح الخاص إذا رُفع إلى Cloud Shell (أحدث ملف)
-  F=$(find "$HOME" -maxdepth 1 -type f -size -20k -printf '%T@ %p\n' 2>/dev/null | sort -rn | cut -d' ' -f2- | while IFS= read -r f; do grep -q -e '-----BEGIN .*PRIVATE KEY-----' "$f" && { printf %s "$f"; break; }; done)
+  F=$(find "$HOME" -maxdepth 1 -type f -size -2000k -printf '%T@ %p\n' 2>/dev/null | sort -rn | cut -d' ' -f2- | while IFS= read -r f; do grep -q -e '-----BEGIN .*PRIVATE KEY-----' "$f" && { printf %s "$f"; break; }; done)
   if [ -n "$F" ]; then
-    KF="$HOME/.ssh/pay-server.key"; mkdir -p -m 700 "$HOME/.ssh"; (umask 077; tr -d '\r' <"$F" >"$KF.new"; echo >>"$KF.new"; mv -f "$KF.new" "$KF")
+    KF="$HOME/.ssh/pay-server.key"; mkdir -p -m 700 "$HOME/.ssh"; (umask 077; python3 key.py "$F" >"$KF.new" && mv -f "$KF.new" "$KF") && ssh-keygen -y -P '' -f "$KF" >/dev/null 2>&1 || { echo "KEY FILE DAMAGED"; exit 1; }
     O="$O -i $KF -o IdentitiesOnly=yes -o BatchMode=yes"; W=""
     for u in ubuntu root; do
       [ "$(ssh -n $O $u@$IP 'sudo -n id -u' 2>ssh.log | tail -1)" = 0 ] && { W="$u@$IP sudo -n bash -s"; break; }
