@@ -129,7 +129,7 @@
     .legal { font-size:13px; opacity:.8; margin-top:8px; }
 
     #trackBox { display:flex; flex-direction:column; gap:8px; margin-top:12px; } #trackBox:empty { display:none; }
-    .track-card { background:#fdf6e8; border-radius:16px; padding:14px; cursor:pointer; } .track-card.bad { background:#fdeceb; }
+    .track-card { background:#fdf6e8; border-radius:16px; padding:14px; cursor:pointer; } .track-card.bad { background:#fdeceb; } .track-card.bad .pill { margin-inline-start:auto; } .track-x { flex:none; width:44px; height:44px; margin:-10px 0 -10px -8px; border:0; background:none; color:var(--maroon); font-size:16px; cursor:pointer; }
     .track-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; } .track-rail { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
     .track-pill { text-align:center; font-size:12px; font-weight:500; padding:6px 4px; border-radius:99px; background:#fff; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .track-pill.done { background:#dff2e6; color:#14572f; } .track-pill.cur { background:var(--maroon); color:#fff; }
     .modal-box.track-big { min-height:72dvh; } .track-step { display:flex; gap:12px; align-items:flex-start; position:relative; padding-bottom:20px; } .track-step:last-child { padding-bottom:0; }
@@ -1756,20 +1756,30 @@
       (storeData.orders || []).forEach(function (o) { if (o && o.id && o.uid === uid) m[o.id] = Object.assign({}, m[o.id], o); });
       return Object.values(m).sort(function (a, b) { return orderSortVal(b) - orderSortVal(a); });
     }
+    // المرفوض يختفي من الرئيسية بعد 10 دقايق من ظهوره للعميل أو بزر الإخفاء، ويبقى في «طلباتي». المدفوع يبقى ظاهراً حتى يُحل
+    var BAD_KEY = 'ALREWAQ_REJECT_SEEN', BAD_SHOW = 600000, badSeen = {};
+    try { badSeen = JSON.parse(localStorage.getItem(BAD_KEY) || '{}') || {}; } catch (e) {}
+    function saveBad() { Object.keys(badSeen).forEach(function (k) { if (Date.now() - Math.abs(badSeen[k]) > 172800000) delete badSeen[k]; }); try { localStorage.setItem(BAD_KEY, JSON.stringify(badSeen)); } catch (e) {} }
+    function badOver(o) {
+      if (norm(o.status) !== 'REJECTED' || isPaidOrder(o)) return false;
+      if (!badSeen[o.id]) { badSeen[o.id] = Date.now() - orderSortVal(o) > 3600000 ? -Date.now() : Date.now(); saveBad(); }
+      return badSeen[o.id] < 0 || Date.now() - badSeen[o.id] > BAD_SHOW;
+    }
+    window.hideRejected = function (id) { badSeen[id] = -Date.now(); saveBad(); renderTracker(); };
     function cardHtml(o) {
       var st = norm(o.status), bad = st === 'REJECTED', timeout = o.rejectReason === 'PAYMENT_TIMEOUT', steps = stepsOf(o);
       var idx = steps.indexOf(st); if (idx < 0) idx = 0;
       var rail = bad ? '<div class="track-pill" style="grid-column:1/-1;background:#fdeaea;color:#9c2b2b;border-color:#efb3b3;">' + (timeout ? 'تلغى الطلب لعدم الدفع' : 'تم رفض الطلب من المطعم') + '</div>'
         : [0, 1, 2].map(function (i) { var k = steps[i], cls = i < idx ? 'done' : (i === idx ? 'cur' : ''); return '<div class="track-pill ' + cls + '">' + (i < idx ? '✓ ' : '') + ST[k] + '</div>'; }).join('');
       if (st === 'AWAITING') return '<div class="track-card" onclick="openTrackModal(\'' + escapeHtml(o.id) + '\')"><div class="track-head"><strong style="color:var(--maroon);">طلب #' + escapeHtml(o.displayId || o.id) + '</strong><span class="pill pill-info">' + ST[st] + '</span></div>' + payBox(o) + '</div>';
-      return '<div class="track-card ' + (bad ? 'bad' : '') + '" onclick="openTrackModal(\'' + escapeHtml(o.id) + '\')"><div class="track-head"><div><strong style="color:var(--maroon);">طلب #' + escapeHtml(o.displayId || o.id) + '</strong> <span style="font-size:12px;color:var(--muted);">• ' + (o.type === 'PICKUP' ? 'استلام' : 'توصيل') + ' • ' + Number(o.total || 0) + ' ر.س</span></div><span class="pill ' + (bad ? 'pill-closed' : 'pill-info') + '">' + ST[st] + '</span></div><div class="track-rail">' + rail + '</div></div>';
+      return '<div class="track-card ' + (bad ? 'bad' : '') + '" onclick="openTrackModal(\'' + escapeHtml(o.id) + '\')"><div class="track-head"><div><strong style="color:var(--maroon);">طلب #' + escapeHtml(o.displayId || o.id) + '</strong> <span style="font-size:12px;color:var(--muted);">• ' + (o.type === 'PICKUP' ? 'استلام' : 'توصيل') + ' • ' + Number(o.total || 0) + ' ر.س</span></div><span class="pill ' + (bad ? 'pill-closed' : 'pill-info') + '">' + ST[st] + '</span>' + (bad && !isPaidOrder(o) ? '<button type="button" class="track-x" aria-label="إخفاء" onclick="event.stopPropagation(); hideRejected(\'' + escapeHtml(o.id) + '\')">✕</button>' : '') + '</div><div class="track-rail">' + rail + '</div></div>';
     }
     window.renderTracker = function () {
       var box = document.getElementById('trackBox'); if (!box) return;
       var all = mine();
       // الطلب المسلّم ينتقل إلى «طلباتي»
       all.forEach(function (o) { if (norm(o.status) !== 'DONE') shown[o.id] = 1; else if (shown[o.id]) { delete shown[o.id]; showToast('تم تسليم طلبك، بالعافية! تلقاه في «طلباتي»'); } });
-      var list = all.filter(function (o) { return norm(o.status) !== 'DONE' && (Date.now() - orderSortVal(o)) < 86400000; }).slice(0, 2);
+      var list = all.filter(function (o) { return norm(o.status) !== 'DONE' && (Date.now() - orderSortVal(o)) < 86400000 && !badOver(o); }).slice(0, 2);
       watchLive(all);
       var ask = list.find(function (o) { return norm(o.status) === 'AWAITING' && !isPaidOrder(o) && !o.switchCash && !askedIds[o.id]; });
       box.innerHTML = list.map(cardHtml).join(''); paintPayClocks();
