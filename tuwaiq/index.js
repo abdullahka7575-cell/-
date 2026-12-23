@@ -2,7 +2,8 @@ const crypto = require('crypto'), admin = require('firebase-admin');
 const DB_URL = 'https://alrewaq-alennaby-default-rtdb.asia-southeast1.firebasedatabase.app';
 const SITE = 'https://alrewaqalennaby.com', ORIGINS = [SITE, 'https://www.alrewaqalennaby.com'];
 const BASE = process.env.TUWAIQ_BASE || 'https://onboarding-prod.tuwaiqpay.com.sa';
-const PAY_WINDOW = 600000, METHODS = ['MADA', 'VISA', 'MASTER'];
+// مهلة واحدة من لحظة قبول الطلب، لا تتجدد. من فتح صفحة الدفع يُنتظر دقيقتين إضافيتين قبل الإلغاء
+const PAY_WINDOW = 600000, GRACE = 60000, GRACE_OPENED = 120000, METHODS = ['MADA', 'VISA', 'MASTER'];
 admin.initializeApp({ databaseURL: DB_URL });
 const db = () => admin.database(), NOW = admin.database.ServerValue.TIMESTAMP;
 const sha = s => crypto.createHash('sha256').update(s).digest();
@@ -54,8 +55,21 @@ exports.tuwaiqPay = async (req, res) => {
     if (p.status === 'CAPTURED') return fail(409, 'PAID');
     if (o.status !== 'AWAITING' || p.method !== 'دفع إلكتروني') return fail(409, 'NOT_WAITING');
     if (action === 'cash') { await db().ref(`orders/${id}/switchCash`).set(true); return res.json({ ok: true }); }
+    const deadline = Number(o.payAskedAt) + PAY_WINDOW;
+    if (action === 'expire') {
+      const t = await db().ref('orders/' + id).transaction(c => {
+        if (c === null) return null;
+        const due = Number(c.payAskedAt) + PAY_WINDOW + (c.payOpened ? GRACE_OPENED : GRACE);
+        if (c.status !== 'AWAITING' || (c.payment || {}).status === 'CAPTURED' || c.switchCash === true || !(Date.now() > due)) return undefined;
+        return { ...c, status: 'REJECTED', rejectReason: 'PAYMENT_TIMEOUT' };
+      });
+      if (!t.committed || !t.snapshot.exists()) return res.json({ cancelled: false });
+      await db().ref('orderTracking/' + id).update({ status: 'REJECTED', rejectReason: 'PAYMENT_TIMEOUT', updatedAt: NOW });
+      return res.json({ cancelled: true });
+    }
     if (action !== 'pay') return fail(400, 'BAD_ACTION');
     if (o.switchCash === true) return fail(409, 'NOT_WAITING');
+    if (!(Date.now() < deadline)) return fail(410, 'EXPIRED');
 
     // فاتورة واحدة لكل طلب: ضغطتان متتاليتان لا تنشئان فاتورتين
     const slot = db().ref('payments/' + id), lock = crypto.randomBytes(8).toString('hex');
@@ -69,7 +83,6 @@ exports.tuwaiqPay = async (req, res) => {
       return c.until > Date.now() + 5000 ? res.json({ link: c.link, until: c.until }) : fail(410, 'EXPIRED');
     }
     try {
-      if (Date.now() > Number(o.payAskedAt) + PAY_WINDOW + 20000) { await slot.remove(); return fail(410, 'EXPIRED'); }
       const amount = Math.round(Number(o.total) * 100) / 100;
       if (!(amount > 0)) throw new Error('bad amount');
       const phone = user.phone_number || '+966' + clean(o.phone).replace(/\D/g, '').replace(/^(00966|966|0)/, '');
@@ -79,7 +92,7 @@ exports.tuwaiqPay = async (req, res) => {
       if (!link || !tx || tx.length > 500 || !b.billId || Number(b.amount) !== amount) throw new Error('unexpected bill ' + shape);
       console.log('bill', id, shape);
       const life = Date.parse(b.expireDate) - Date.parse(b.createdAt), until = Date.now() + (life >= 60000 && life <= 3600000 ? life : 900000);
-      await db().ref().update({ [`payments/${id}`]: { link, until, amount, billId: b.billId, transactionId: tx, uid: user.uid, createdAt: NOW }, [`paymentTx/${txKey(tx)}`]: id, [`orders/${id}/payUntil`]: until, [`orderTracking/${id}/payUntil`]: until });
+      await db().ref().update({ [`payments/${id}`]: { link, until, amount, billId: b.billId, transactionId: tx, uid: user.uid, createdAt: NOW }, [`paymentTx/${txKey(tx)}`]: id, [`orders/${id}/payOpened`]: true });
       return res.json({ link, until });
     } catch (e) { await slot.transaction(c => (c && c.lock === lock ? null : c === null ? null : undefined)).catch(() => {}); throw e; }
   } catch (e) { console.error('pay', id, e.message); return fail(502, 'GATEWAY'); }
