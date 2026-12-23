@@ -101,6 +101,8 @@
     .opt-choice { display:flex; justify-content:space-between; align-items:center; gap:10px; min-height:50px; border-bottom:1px solid var(--border); cursor:pointer; }
     .opt-choice:last-child { border:0; } .opt-choice.selected { font-weight:700; } .opt-choice > span { display:flex; align-items:center; gap:10px; }
     .opt-choice input,.pay input { appearance:none; -webkit-appearance:none; width:22px; height:22px; min-height:0; margin:0; padding:0; flex:none; border:2px solid #c9b6b4; border-radius:50%; background:#fff; } .opt-choice input[type=checkbox] { border-radius:7px; }
+    .step { display:flex; align-items:center; gap:12px; padding:10px 0 14px; } .step button { flex:none; width:52px; height:52px; border-radius:50%; background:var(--maroon); color:#fff; font-size:26px; line-height:1; } .step button:disabled { background:var(--surface-soft); color:#b9a5a3; }
+    .step label { position:relative; flex:1; display:grid; justify-items:center; line-height:1.5; padding:8px; border-radius:16px; background:var(--surface-soft); } .step label b { font:700 18px/1.5 var(--head); } .step label span { font-size:13px; color:var(--muted); } .step select { position:absolute; inset:0; width:100%; height:100%; opacity:0; font-size:16px; cursor:pointer; } .step label:focus-within { outline:2px solid var(--maroon); }
     .opt-choice input:checked,.pay input:checked { border:7px solid var(--maroon); }
 
     label.field-label,#authModal label { display:block; margin:12px 0 6px; font-size:14px; font-weight:500; } .req { color:#b52b2b; font-size:12px; font-weight:400; }
@@ -1059,9 +1061,11 @@
       }).join('');
       const tabsEl = document.getElementById('categoryTabs'), menuEl = document.getElementById('menuContainer');
       // لا نعيد رسم الصور إلا إذا تغيّر شيء فعلاً
-      if (tabsEl._html !== tabs) { tabsEl._html = tabs; tabsEl.innerHTML = tabs; }
+      const moved = tabsEl._html !== tabs;
+      if (moved) { tabsEl._html = tabs; tabsEl.innerHTML = tabs; }
       if (menuEl._html !== html) { menuEl._html = html; menuEl.innerHTML = html; }
-      markActiveCategory(activeCategoryId);
+      // إذا تغيّر ترتيب الأقسام يتبع الخط القسم الظاهر أمام العميل
+      markActiveCategory(moved && categoryInView() || activeCategoryId);
     }
     function markActiveCategory(id) {
       activeCategoryId = id;
@@ -1073,11 +1077,15 @@
       });
     }
     let spyPausedUntil = 0;
+    function categoryInView() {
+      let cur = null;
+      const atEnd = scrollY > 0 && innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+      document.querySelectorAll('.cat-section').forEach(s => { if (!cur || atEnd || s.getBoundingClientRect().top < 140) cur = s.dataset.cat; });
+      return cur;
+    }
     window.addEventListener('scroll', () => {
       if (Date.now() < spyPausedUntil) return;
-      let cur = null;
-      const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
-      document.querySelectorAll('.cat-section').forEach(s => { if (!cur || atEnd || s.getBoundingClientRect().top < 140) cur = s.dataset.cat; });
+      const cur = categoryInView();
       if (cur && cur !== activeCategoryId) markActiveCategory(cur);
     }, { passive: true });
     function selectCategory(catId) {
@@ -1105,6 +1113,15 @@
       document.querySelector('#productModal .modal-box').scrollTop = 0;
     }
 
+    // الكميات الكثيرة (أكثر من 10 أحجام بسعر) تظهر بزر زيادة ونقصان بدل قائمة طويلة
+    function isQtySteps(g) { return Boolean(g.priced) && Number(g.maxSelect) === 1 && Number(g.minSelect) > 0 && toArr(g.choices).length > 10; }
+    function qtySteps(g, gIdx, at) {
+      const ch = toArr(g.choices), n = c => parseInt(choiceLabel(c), 10), cal = Math.round(Number(currentProduct.calories || 0) * n(ch[at]) / n(ch[0]));
+      return `<div class="step"><button type="button" aria-label="أقل" ${at < 1 ? 'disabled' : ''} onclick="setModalStep(${gIdx}, ${at - 1})">−</button>
+        <label><b>${escapeHtml(choiceLabel(ch[at]))}</b><span>${Number(ch[at].price)} ر.س${cal > 0 ? `، ${cal} سعرة` : ''}</span><select aria-label="${escapeHtml(g.title)}" onchange="setModalStep(${gIdx}, this.selectedIndex)">${ch.map((c, i) => `<option ${i === at ? 'selected' : ''}>${escapeHtml(choiceLabel(c))}، ${Number(c.price)} ر.س</option>`).join('')}</select></label>
+        <button type="button" aria-label="أكثر" ${at >= ch.length - 1 ? 'disabled' : ''} onclick="setModalStep(${gIdx}, ${at + 1})">+</button></div>`;
+    }
+    function setModalStep(gIdx, i) { modalSelections[gIdx] = [Math.max(0, Math.min(i, toArr(toArr(currentProduct.optionGroups)[gIdx].choices).length - 1))]; renderModalOptions(); updateModalPrice(); }
     function renderModalOptions() {
       const container = document.getElementById('modalOptionsContainer');
       const groups = toArr(currentProduct.optionGroups);
@@ -1114,7 +1131,7 @@
         return `
           <div class="opt-group">
             <div class="opt-head"><strong>${escapeHtml(g.title)}</strong><small>${Number(g.maxSelect) > 1 ? `اختر حتى ${Number(g.maxSelect)}` : Number(g.minSelect) > 0 ? 'مطلوب' : 'اختياري'}</small></div>
-            ${choices.map((ch, cIdx) => {
+            ${isQtySteps(g) ? qtySteps(g, gIdx, selectedArr[0] || 0) : choices.map((ch, cIdx) => {
               const label = typeof ch === 'string' ? ch : ch.label;
               const price = typeof ch === 'string' ? 0 : (Number(ch.price) || 0);
               const checked = selectedArr.includes(cIdx);
