@@ -1206,7 +1206,7 @@
     const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const IS_INSTALLED = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
     // مقطع شرح الطلب: لا يُحمّل إلا عند الضغط. الزر يختفي إذا كان الاسم فارغاً
-    const HOW_VIDEO = '';
+    const HOW_VIDEO = 'how-to-order.mp4';
     document.getElementById('howBtn').hidden = !HOW_VIDEO;
     function openHowTo() {
       const v = document.getElementById('howVideo');
