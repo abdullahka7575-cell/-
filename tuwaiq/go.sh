@@ -19,20 +19,34 @@ if [ "$1" = login ] || ! gcloud secrets describe tuwaiq-pass >/dev/null 2>&1; th
   printf %s "$TW_U" | put tuwaiq-user && printf %s "$TW_P" | put tuwaiq-pass || { echo FAILED; exit 1; }
   unset TW_P; sleep 20
 fi
+NET=pay-net; SUB=pay-subnet; RT=pay-router; NAT=pay-nat; IPN=pay-ip
+have() { gcloud compute "$@" >/dev/null 2>&1; }
+make_ip() { # عنوان خروج ثابت لخادم الدفع فقط، في شبكة مستقلة
+  gcloud services enable compute.googleapis.com -q &&
+  { have networks describe $NET || gcloud compute networks create $NET --subnet-mode=custom -q; } &&
+  { have networks subnets describe $SUB --region=$R || gcloud compute networks subnets create $SUB --network=$NET --region=$R --range=10.8.0.0/26 --enable-private-ip-google-access -q; } &&
+  { have addresses describe $IPN --region=$R || gcloud compute addresses create $IPN --region=$R -q; } &&
+  { have routers describe $RT --region=$R || gcloud compute routers create $RT --network=$NET --region=$R -q; } &&
+  { have routers nats describe $NAT --router=$RT --region=$R || gcloud compute routers nats create $NAT --router=$RT --region=$R --nat-custom-subnet-ip-ranges=$SUB --nat-external-ip-pool=$IPN -q; }
+}
+if [ "$1" = ip ]; then
+  echo "Creating the fixed IP..."; make_ip >ip.log 2>&1 || { echo "FIXED IP FAILED"; tail -15 ip.log; exit 1; }
+fi
+VPC=""; FIXED=$(gcloud compute addresses describe $IPN --region=$R --format='value(address)' 2>/dev/null </dev/null)
+[ -n "$FIXED" ] && VPC="--network=$NET --subnet=$SUB --direct-vpc-egress=all"
 dep() { # name secrets
-  local D="gcloud functions deploy $1 --gen2 --region=$R --runtime=nodejs22 --source=. --entry-point=$1 --trigger-http --allow-unauthenticated --memory=512Mi --cpu=1 --concurrency=20 --max-instances=5 --set-secrets=$2 -q"
+  local D="gcloud functions deploy $1 --gen2 --region=$R --runtime=nodejs22 --source=. --entry-point=$1 --trigger-http --allow-unauthenticated --memory=512Mi --cpu=1 --concurrency=20 --max-instances=5 --set-secrets=$2 $3 -q"
   $D >$1.log 2>&1 || { sleep 30; $D >$1.log 2>&1; } || { echo "$1 FAILED"; tail -15 $1.log; return 1; }
   echo "$1 deployed"
 }
 echo "Deploying, please wait a few minutes..."
 dep tuwaiqWebhook WEBHOOK_SECRET=tuwaiq-webhook:latest & A=$!
-dep tuwaiqPay TUWAIQ_USER=tuwaiq-user:latest,TUWAIQ_PASS=tuwaiq-pass:latest,WEBHOOK_SECRET=tuwaiq-webhook:latest & B=$!
+dep tuwaiqPay TUWAIQ_USER=tuwaiq-user:latest,TUWAIQ_PASS=tuwaiq-pass:latest,WEBHOOK_SECRET=tuwaiq-webhook:latest "$VPC" & B=$!
 wait $A; X=$?; wait $B; Y=$?; [ $X$Y = 00 ] || { echo "NOT READY"; exit 1; }
 S=$(gcloud secrets versions access latest --secret=tuwaiq-webhook)
 c() { curl -s -o /dev/null -w '%{http_code}' -X POST "$@" -H 'Content-Type: application/json' -d '{"test":true}'; }
 K="$(c $H/tuwaiqWebhook -H "X-Alrewaq-Secret: $S") $(c $H/tuwaiqWebhook -H 'X-Alrewaq-Secret: wrong') $(c $H/tuwaiqPay)"
 echo; echo "CHECK $K"; [ "$K" = "200 401 401" ] && echo READY || echo "NOT READY"
-echo; echo "Tuwaiq login from here:"
-TW_U="$(gcloud secrets versions access latest --secret=tuwaiq-user)" TW_P="$(gcloud secrets versions access latest --secret=tuwaiq-pass)" node login-check.js
+echo; [ -n "$FIXED" ] && echo "YOUR FIXED IP: $FIXED"
 echo "Tuwaiq login from the server:"
-for i in 1 2; do curl -s -m 60 -X POST $H/tuwaiqPay -H "X-Alrewaq-Secret: $S" -H 'Content-Type: application/json' -d '{}'; echo; sleep 4; done
+curl -s -m 60 -X POST $H/tuwaiqPay -H "X-Alrewaq-Secret: $S" -H 'Content-Type: application/json' -d '{}'; echo
