@@ -1,0 +1,108 @@
+const crypto = require('crypto'), admin = require('firebase-admin');
+const DB_URL = 'https://alrewaq-alennaby-default-rtdb.asia-southeast1.firebasedatabase.app';
+const SITE = 'https://alrewaqalennaby.com', ORIGINS = [SITE, 'https://www.alrewaqalennaby.com'];
+const BASE = process.env.TUWAIQ_BASE || 'https://onboarding-prod.tuwaiqpay.com.sa';
+const PAY_WINDOW = 600000, METHODS = ['MADA', 'VISA', 'MASTER'];
+admin.initializeApp({ databaseURL: DB_URL });
+const db = () => admin.database(), NOW = admin.database.ServerValue.TIMESTAMP;
+const sha = s => crypto.createHash('sha256').update(s).digest();
+const clean = s => String(s || '').trim();
+const get = async p => (await db().ref(p).get()).val();
+const okId = s => /^[\w-]{3,100}$/.test(s);
+
+// ---------- طويق باي ----------
+let token = null;
+async function call(path, body, auth) {
+  const r = await fetch(BASE + path, { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Language': 'ar', ...(auth ? { Authorization: 'Bearer ' + auth } : {}) }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(`tuwaiq ${path} ${r.status} ${clean(d.message).slice(0, 200)}`), { status: r.status });
+  return d.data || {};
+}
+async function login() {
+  const username = clean(process.env.TUWAIQ_USER), d = await call('/api/v1/auth/authenticate', { username, userNameType: username.includes('@') ? 'EMAIL' : 'MOBILE', password: process.env.TUWAIQ_PASS });
+  if (!d.access_token) throw new Error('tuwaiq login: no token');
+  return token = d.access_token;
+}
+async function createBill(body) {
+  const had = token;
+  try { return await call('/api/v1/integration/bills', body, token || await login()); }
+  catch (e) { if (e.status !== 401 || !had) throw e; return call('/api/v1/integration/bills', body, await login()); }
+}
+
+// ---------- العميل يطلب رابط الدفع أو يحوّل إلى كاش ----------
+exports.tuwaiqPay = async (req, res) => {
+  const origin = req.get('origin');
+  if (ORIGINS.includes(origin)) res.set({ 'Access-Control-Allow-Origin': origin, Vary: 'Origin', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Max-Age': '3600' });
+  if (req.method === 'OPTIONS') return res.status(204).send('');
+  const fail = (code, error) => res.status(code).json({ error });
+  if (req.method !== 'POST') return fail(405, 'METHOD');
+  let user;
+  try { user = await admin.auth().verifyIdToken(clean(req.get('authorization')).replace(/^Bearer /, '')); } catch (e) { return fail(401, 'LOGIN'); }
+  const id = clean(req.body && req.body.orderId), action = req.body && req.body.action;
+  if (!okId(id)) return fail(400, 'BAD_ORDER');
+  try {
+    const o = await get('orders/' + id);
+    if (!o || o.uid !== user.uid) return fail(404, 'BAD_ORDER');
+    const p = o.payment || {};
+    if (p.status === 'CAPTURED') return fail(409, 'PAID');
+    if (o.status !== 'AWAITING' || p.method !== 'دفع إلكتروني') return fail(409, 'NOT_WAITING');
+    if (action === 'cash') { await db().ref(`orders/${id}/switchCash`).set(true); return res.json({ ok: true }); }
+    if (action !== 'pay') return fail(400, 'BAD_ACTION');
+    if (o.switchCash === true) return fail(409, 'NOT_WAITING');
+
+    // فاتورة واحدة لكل طلب: ضغطتان متتاليتان لا تنشئان فاتورتين
+    const slot = db().ref('payments/' + id), lock = crypto.randomBytes(8).toString('hex');
+    const t = await slot.transaction(c => {
+      if (c && (c.link || (c.lock && c.lockAt > Date.now() - 45000))) return undefined;
+      return { lock, lockAt: Date.now() };
+    });
+    if (!t.committed) {
+      const c = t.snapshot.val() || {};
+      if (!c.link) return fail(409, 'BUSY');
+      return c.until > Date.now() + 5000 ? res.json({ link: c.link, until: c.until }) : fail(410, 'EXPIRED');
+    }
+    try {
+      if (Date.now() > Number(o.payAskedAt) + PAY_WINDOW + 20000) { await slot.remove(); return fail(410, 'EXPIRED'); }
+      const amount = Math.round(Number(o.total) * 100) / 100;
+      if (!(amount > 0)) throw new Error('bad amount');
+      const phone = user.phone_number || '+966' + clean(o.phone).replace(/\D/g, '').replace(/^(00966|966|0)/, '');
+      const b = await createBill({ amount, supportedPaymentMethods: METHODS, description: `طلب رقم #${clean(o.displayId || id)} - الرواق العنابي`, customerName: (clean(String(o.customer || '').split('(')[0]) || 'عميل الرواق').slice(0, 100), customerMobilePhone: phone, includeVat: false, continueWithMaxCharge: false, english: false, redirectUrl: `${SITE}/?paid=${encodeURIComponent(id)}` });
+      const tx = clean(b.transactionId);
+      if (!/^https:\/\//.test(b.link || '') || !okId(tx) || !b.billId || Number(b.amount) !== amount) throw new Error('unexpected bill ' + JSON.stringify({ tx: !!tx, link: !!b.link, billId: b.billId, amount: b.amount }));
+      const life = Date.parse(b.expireDate) - Date.parse(b.createdAt), until = Date.now() + (life >= 60000 && life <= 3600000 ? life : 900000);
+      await db().ref().update({ [`payments/${id}`]: { link: b.link, until, amount, billId: b.billId, transactionId: tx, uid: user.uid, createdAt: NOW }, [`paymentTx/${tx}`]: id, [`orders/${id}/payUntil`]: until, [`orderTracking/${id}/payUntil`]: until });
+      return res.json({ link: b.link, until });
+    } catch (e) { await slot.transaction(c => (c && c.lock === lock ? null : c === null ? null : undefined)).catch(() => {}); throw e; }
+  } catch (e) { console.error('pay', id, e.message); return fail(502, 'GATEWAY'); }
+};
+
+// ---------- إشعار طويق باي بنجاح الدفع: المصدر الوحيد لاعتبار الطلب مدفوعاً ----------
+async function applyPayment(raw) {
+  let td; try { td = JSON.parse(raw).transactionDetails; } catch (e) { return 'NOT_JSON'; }
+  if (!td || !td.bill) return 'NO_DETAILS';
+  const tx = clean(td.transactionId);
+  if (!okId(tx)) return 'BAD_TX';
+  const id = await get('paymentTx/' + tx);
+  if (!id) return 'UNKNOWN_TX';
+  if (td.bill.status !== 'PAID' || !['PENDING_SETTLEMENT', 'SETTLED'].includes(td.transactionStatus)) return 'NOT_PAID';
+  const [pay, o] = await Promise.all([get('payments/' + id), get('orders/' + id)]);
+  if (!pay || String(pay.billId) !== String(td.bill.id) || Number(pay.amount) !== Number(td.bill.amount) || (td.bill.currency && td.bill.currency.code !== 'SAR')) return 'MISMATCH';
+  const up = { [`payments/${id}/paidAt`]: pay.paidAt || NOW };
+  if (!o) { await db().ref().update(up); return 'ORDER_GONE'; }
+  if (!['CAPTURED', 'REFUNDED'].includes((o.payment || {}).status)) Object.assign(up, { [`orders/${id}/payment/status`]: 'CAPTURED', [`orders/${id}/payment/paidAt`]: NOW, [`orders/${id}/payment/transactionId`]: tx, [`orders/${id}/payment/billId`]: td.bill.id, [`orderTracking/${id}/paid`]: true });
+  await db().ref().update(up);
+  return 'OK';
+}
+exports.tuwaiqWebhook = async (req, res) => {
+  if (req.method !== 'POST') return res.status(200).send('ok');
+  const want = clean(process.env.WEBHOOK_SECRET), got = clean(req.get('X-Alrewaq-Secret'));
+  if (want.length < 20 || !crypto.timingSafeEqual(sha(want), sha(got))) return res.status(401).send('unauthorized');
+  const raw = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body || {});
+  if (raw.length > 50000) return res.status(413).send('too large');
+  try {
+    const result = await applyPayment(raw);
+    if (result !== 'OK') console.error('webhook', result);
+    await db().ref('paymentEvents/' + sha(raw).toString('hex').slice(0, 32)).update({ at: NOW, raw, result });
+    return res.status(200).json({ ok: true });
+  } catch (e) { console.error('webhook', e.message); return res.status(500).send('retry'); }
+};
