@@ -739,6 +739,19 @@
       if (!r.ok) throw Object.assign(new Error(d.error || 'HTTP'), { code: d.error });
       return d;
     }
+    // إذا انتهت المهلة يلغي الخادم الطلب حتى لو كانت لوحة التحكم مقفلة
+    let expiring = false;
+    async function expireUnpaid() {
+      if (expiring || !currentUser) return;
+      expiring = true;
+      try {
+        for (const o of (storeData.orders || []).filter(o => o.status === 'AWAITING' && !isPaidOrder(o) && !o.switchCash && Number(o.payAskedAt) && (!o.uid || o.uid === currentUser.uid) && paySecondsLeft(Number(o.payAskedAt) + PAY_WINDOW + 60000) === 0)) {
+          const d = await payApi(o.id, 'expire').catch(() => null);
+          if (d && d.cancelled) { Object.assign(o, { status: 'REJECTED', rejectReason: 'PAYMENT_TIMEOUT' }); saveLocalOrder(o); window.renderTracker(); }
+        }
+      } finally { expiring = false; }
+    }
+    setInterval(expireUnpaid, 15000);
     let payOpening = false;
     window.addEventListener('pageshow', () => { payOpening = false; });
     async function startOnlinePayment(id) {
@@ -766,7 +779,7 @@
       let changed = false;
       if (tr.status && tr.status !== o.status && (STATUS_RANK[tr.status] ?? -1) >= (STATUS_RANK[o.status] ?? 0) && STATUS_RANK[o.status] !== 3) { o.status = tr.status; changed = true; }
       if (tr.paid === true && o.payment && o.payment.status === 'UNPAID') { o.payment = { ...o.payment, status: 'CAPTURED' }; changed = true; }
-      ['payAskedAt', 'payUntil', 'rejectReason'].forEach(k => { if (tr[k] && tr[k] !== o[k]) { o[k] = tr[k]; changed = true; } });
+      ['payAskedAt', 'rejectReason'].forEach(k => { if (tr[k] && tr[k] !== o[k]) { o[k] = tr[k]; changed = true; } });
       if (tr.assignedDriverName && tr.assignedDriverName !== o.assignedDriverName) { o.assignedDriverName = tr.assignedDriverName; changed = true; }
       return changed;
     }
@@ -1730,11 +1743,11 @@
       if (norm(o.status) !== 'AWAITING') return '';
       if (isPaidOrder(o)) return '<div class="pay-now done"><strong>وصلنا الدفع، شكراً لك</strong><span>المطعم بيبدأ تجهيز طلبك الحين.</span></div>';
       if (o.switchCash) return '<div class="pay-now done"><strong>الدفع كاش عند الاستلام</strong><span>المطعم بيبدأ تجهيز طلبك الحين.</span></div>';
-      var id = escapeHtml(o.id), until = Number(o.payUntil) || (Number(o.payAskedAt) || Date.now()) + PAY_WINDOW;
+      var id = escapeHtml(o.id), until = (Number(o.payAskedAt) || Date.now()) + PAY_WINDOW;
       if (backFrom === String(o.id)) return '<div class="pay-now done"><strong>نتأكد من وصول الدفع</strong><span>لحظات ويتحدث طلبك هنا لحاله. لا تدفع مرة ثانية.</span></div>';
       return '<div class="pay-now"><div class="pay-top"><strong>المطعم قبل طلبك، كمّل الدفع</strong><b dir="ltr" data-pay-until="' + until + '"></b></div><span class="pay-hint">إذا انتهى الوقت بدون دفع، يتلغى الطلب.</span><span class="pay-over">انتهى وقت الدفع، والطلب بيتلغى.</span><button type="button" class="btn-primary" onclick="event.stopPropagation(); startOnlinePayment(\'' + id + '\')">ادفع الآن، ' + Number(o.total || 0) + ' ر.س</button><button type="button" class="btn-secondary" onclick="event.stopPropagation(); switchToCash(\'' + id + '\')">أبي أدفع كاش عند الاستلام</button></div>';
     }
-    function rejectText(o) { return isPaidOrder(o) ? 'وصل دفعك بعد إلغاء الطلب، وبيرجع لك المبلغ كامل.' : (o.rejectReason === 'PAYMENT_TIMEOUT' ? 'ما تم الدفع خلال 10 دقايق. تقدر تعيد الطلب من صفحة طلباتي.' : 'نعتذر، لم يتمكن المطعم من قبول الطلب.'); }
+    function rejectText(o) { return isPaidOrder(o) ? 'وصل دفعك بعد إلغاء الطلب. المطعم بيكلمك: يجهز طلبك أو يرجع لك المبلغ كامل.' : (o.rejectReason === 'PAYMENT_TIMEOUT' ? 'ما تم الدفع خلال 10 دقايق. تقدر تعيد الطلب من صفحة طلباتي.' : 'نعتذر، لم يتمكن المطعم من قبول الطلب.'); }
     function norm(s) { s = String(s || '').toUpperCase(); return s === 'ACCEPTED' ? 'PREPARING' : (s === 'DELIVERED' ? 'DONE' : (ST[s] ? s : 'NEW')); }
     function mine() {
       var uid = currentUser && currentUser.uid; if (!uid) return [];
