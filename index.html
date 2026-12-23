@@ -1849,11 +1849,15 @@
     document.body.appendChild(m);
     // الرجوع من صفحة الدفع لا يعني أن المبلغ وصل: ننتظر تأكيد البوابة
     try {
-      var back = new URLSearchParams(location.search).get('paid');
-      if (back) {
-        history.replaceState(null, '', location.pathname);
+      var back = new URLSearchParams(location.search).get('paid'), kept = null;
+      try { kept = JSON.parse(sessionStorage.getItem('ALREWAQ_PAID_BACK') || 'null'); } catch (e) {}
+      if (back) { history.replaceState(null, '', location.pathname); kept = { id: back, at: Date.now() }; try { sessionStorage.setItem('ALREWAQ_PAID_BACK', JSON.stringify(kept)); } catch (e) {} }
+      // تحديث الصفحة بعد الدفع لا يعيد زر «ادفع الآن» قبل انتهاء مهلة التأكد
+      var left = kept && kept.id ? 90000 - (Date.now() - Number(kept.at)) : 0;
+      if (left > 0 && left <= 90000) {
+        back = String(kept.id);
         backFrom = back; askedIds[back] = 1;
-        setTimeout(function () { backFrom = null; renderTracker(); }, 90000);
+        setTimeout(function () { backFrom = null; renderTracker(); }, left);
         var tries = 0, t = setInterval(function () { if (mine().some(function (o) { return String(o.id) === back; })) { clearInterval(t); window.openTrackModal(back); } else if (++tries > 20) clearInterval(t); }, 500);
       }
     } catch (e) {}
