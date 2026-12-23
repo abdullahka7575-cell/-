@@ -22,8 +22,25 @@ fi
 if [ "$1" = saudi ]; then
   read -r -p "Saudi server IP: " IP; IP=$(printf %s "$IP" | tr -d ' ')
   [[ $IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { echo "NOT AN IP"; exit 1; }
-  K=$(openssl rand -hex 24); echo "Now type the server password (hidden while typing):"
-  { echo "KEY=$K"; cat relay.sh; } | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 root@$IP bash -s || { echo "SAUDI SERVER FAILED"; exit 1; }
+  open() { timeout 12 bash -c "exec 3<>/dev/tcp/$IP/$1" 2>/dev/null; }
+  open 22 || { echo "PORT 22 CLOSED"; exit 1; }
+  O="-o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"; W="root@$IP bash -s"
+  # ملف المفتاح الخاص إذا رُفع إلى Cloud Shell (أحدث ملف)
+  F=$(find "$HOME" -maxdepth 1 -type f -size -20k -printf '%T@ %p\n' 2>/dev/null | sort -rn | cut -d' ' -f2- | while IFS= read -r f; do grep -q -e '-----BEGIN .*PRIVATE KEY-----' "$f" && { printf %s "$f"; break; }; done)
+  if [ -n "$F" ]; then
+    KF="$HOME/.ssh/pay-server.key"; mkdir -p -m 700 "$HOME/.ssh"; (umask 077; tr -d '\r' <"$F" >"$KF.new"; echo >>"$KF.new"; mv -f "$KF.new" "$KF")
+    O="$O -i $KF -o IdentitiesOnly=yes -o BatchMode=yes"; W=""
+    for u in ubuntu root; do
+      [ "$(ssh -n $O $u@$IP 'sudo -n id -u' 2>ssh.log | tail -1)" = 0 ] && { W="$u@$IP sudo -n bash -s"; break; }
+    done
+    [ -n "$W" ] || { echo "KEY NOT ACCEPTED"; tail -3 ssh.log; exit 1; }
+    echo "Key accepted"
+  else
+    echo "No key file found. Type the server password (hidden while typing):"
+  fi
+  K=$(openssl rand -hex 24)
+  { echo "KEY=$K"; cat relay.sh; } | ssh $O $W || { echo "SAUDI SERVER FAILED"; exit 1; }
+  open 8443 || { echo "PORT 8443 CLOSED"; exit 1; }
   printf %s "$IP:8443:$K" | put tuwaiq-relay || { echo FAILED; exit 1; }
   sleep 15
 fi
