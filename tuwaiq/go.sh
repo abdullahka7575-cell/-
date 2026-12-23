@@ -12,6 +12,7 @@ if [ "$1" = login ] || ! gcloud secrets describe tuwaiq-pass >/dev/null 2>&1; th
     echo; read -r -p "Tuwaiq Pay mobile (05...) or email: " TW_U; TW_U=$(printf %s "$TW_U" | tr -d ' ')
     case "$TW_U" in *@*|+*) ;; 05*) TW_U="+966${TW_U#0}";; 966*) TW_U="+$TW_U";; "") echo "STOPPED"; exit 1;; esac
     read -r -s -p "Tuwaiq Pay password (hidden while typing): " TW_P; echo
+    [ -n "$TW_P" ] && echo "(password received, checking...)" || { echo "(nothing was typed)"; continue; }
     TW_U="$TW_U" TW_P="$TW_P" node login-check.js && break
     echo "Try again, or press Enter to stop."
   done

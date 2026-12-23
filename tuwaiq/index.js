@@ -15,7 +15,7 @@ let token = null;
 async function call(path, body, auth) {
   const r = await fetch(BASE + path, { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Language': 'ar', ...(auth ? { Authorization: 'Bearer ' + auth } : {}) }, body: JSON.stringify(body) });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(`tuwaiq ${path} ${r.status} ${clean(d.message).slice(0, 200)}`), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(`tuwaiq ${path} ${r.status} ${clean(d.errorCode || d.message || d.error).slice(0, 200)}`), { status: r.status });
   return d.data || {};
 }
 async function login() {
