@@ -124,6 +124,8 @@
     .toast { position:fixed; z-index:300; top:calc(14px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 32px); background:var(--text); color:#fff; padding:12px 20px; border-radius:14px; font-size:14px; font-weight:500; display:none; text-align:center; }
 
     .hero-acts { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; } .hero-acts button { display:inline-flex; align-items:center; gap:8px; min-height:46px; padding:0 16px; border-radius:99px; background:#4c050a; color:#fff; font-size:15px; font-weight:700; } .hero-acts #howBtn { background:#fff; color:var(--maroon); } .hero-acts .i { width:22px; height:22px; }
+    /* شارة التحقق مخفية، والتنويه المطلوب بدلها مكتوب في نافذة الدخول */
+    .grecaptcha-badge { visibility:hidden !important; }
     #howModal .modal-box { max-width:440px; } #howVideo { display:block; width:auto; max-width:100%; height:min(72vh,720px); aspect-ratio:9/16; margin:0 auto; border-radius:16px; background:#4c050a; }
     .install-steps { margin:0; padding:0 24px 12px 0; display:grid; gap:14px; font-size:16px; } .install-steps svg { width:22px; height:22px; vertical-align:-5px; color:var(--maroon); }
     .site-foot { background:var(--maroon-dark); color:#fff; margin-top:46px; padding:34px 0 calc(110px + env(safe-area-inset-bottom)); font-size:14px; } .site-foot a { color:#fff; }
@@ -1431,7 +1433,7 @@
         const pricing = getTotals(), blocked = orderBlockReason(pricing);
         if (blocked) { renderCartSummary(); showToast(blocked); return; }
 
-        const custName = document.getElementById('checkoutCustomerName').value.trim() || 'عميل الرواق';
+        const custName = document.getElementById('checkoutCustomerName').value.trim() || (currentUser && currentUser.displayName) || 'عميل الرواق';
         const custPhone = (document.getElementById('checkoutCustomerPhone').value || document.getElementById('quickPhone').value || loggedPhone || '').trim();
         const paymentMethod = document.getElementById('checkoutPayment').value;
         if (!paymentMethod || !payWayOn(paymentMethod)) { renderPayList(); showToast('طريقة الدفع هذي متوقفة الحين، اختر طريقة ثانية'); return; }
@@ -1606,14 +1608,27 @@
       authStep = step;
       const reg = authMode === 'register', show = (id, on) => { document.getElementById(id).style.display = on ? 'block' : 'none'; };
       show('authNameRow', step === 'name' || (step === 'phone' && reg));
-      show('authPhoneRow', step === 'phone'); show('authCodeRow', step === 'code'); show('authSwitchBtn', step === 'phone');
-      document.getElementById('authTitle').textContent = step === 'code' ? 'أدخل رمز التحقق' : step === 'name' ? 'وش اسمك؟' : reg ? 'إنشاء حساب جديد' : 'تسجيل الدخول';
-      document.getElementById('authSubmitBtn').textContent = step === 'code' ? 'تأكيد' : step === 'name' ? 'حفظ' : 'أرسل رمز التحقق';
-      document.getElementById('authSwitchBtn').textContent = reg ? 'عندي حساب، تسجيل دخول' : 'مستخدم جديد؟ إنشاء حساب';
+      show('authPhoneRow', step === 'phone'); show('authCodeRow', step === 'code'); show('authSwitchBtn', step !== 'code');
+      const oldName = step === 'name' && fbAuth.currentUser && fbAuth.currentUser.displayName || '';
+      if (oldName && !document.getElementById('authName').value) document.getElementById('authName').value = oldName;
+      document.getElementById('authNameHint').textContent = step !== 'name' ? '' : oldName ? 'باقي اسمك الثاني عشان نكمّل حسابك.' : 'رقمك جديد عندنا. اكتب اسمك الأول والثاني عشان ننشئ حسابك.';
+      document.getElementById('authNameHint').hidden = step !== 'name';
+      document.getElementById('authTitle').textContent = step === 'code' ? 'أدخل رمز التحقق' : step === 'name' ? 'إنشاء حساب جديد' : reg ? 'إنشاء حساب جديد' : 'تسجيل الدخول';
+      document.getElementById('authSubmitBtn').textContent = step === 'code' ? 'تأكيد' : step === 'name' ? 'إنشاء الحساب' : 'أرسل رمز التحقق';
+      document.getElementById('authSwitchBtn').textContent = step === 'name' ? 'الدخول برقم ثاني' : reg ? 'عندي حساب، تسجيل دخول' : 'مستخدم جديد؟ إنشاء حساب';
       if (step === 'code') document.getElementById('authCodeHint').textContent = `أرسلنا رسالة نصية فيها رمز من 6 أرقام إلى ${localFromE164(smsPhone)}`;
       showAuthError('');
       const focus = { phone: reg ? 'authName' : 'authPhone', code: 'authCode', name: 'authName' }[step];
       setTimeout(() => document.getElementById(focus).focus(), 50);
+    }
+    const hasFullName = u => String((u && u.displayName) || '').trim().split(/\s+/).filter(Boolean).length >= 2;
+    function typedName() {
+      const v = id => document.getElementById(id).value.trim().replace(/\s+/g, ' '), first = v('authName'), last = v('authLast'), ok = x => (x.match(/\p{L}/gu) || []).length >= 2;
+      return ok(first) && ok(last) ? `${first} ${last}` : '';
+    }
+    async function switchAuth() {
+      if (authStep === 'name') { document.getElementById('authName').value = document.getElementById('authLast').value = ''; await fbAuth.signOut(); return setAuthMode('login'); }
+      setAuthMode(authMode === 'login' ? 'register' : 'login');
     }
     function setAuthMode(mode) { authMode = mode; setAuthStep('phone'); }
     function tickResend() {
@@ -1655,19 +1670,20 @@
       const pre = document.getElementById('loginPhoneInput').value || document.getElementById('quickPhone').value || document.getElementById('checkoutCustomerPhone').value || loggedPhone || '';
       if (pre) document.getElementById('authPhone').value = pre;
       setAuthMode(mode || 'login');
+      if (fbAuth && fbAuth.currentUser && !hasFullName(fbAuth.currentUser)) setAuthStep('name');
       document.getElementById('authModal').classList.add('open');
     }
 
     async function submitAuthForm(ev) {
       ev.preventDefault(); showAuthError('');
-      const btn = document.getElementById('authSubmitBtn'), name = document.getElementById('authName').value.trim();
+      const btn = document.getElementById('authSubmitBtn'), name = typedName();
       if (btn.disabled) return;
       if (!fbAuth) return showAuthError('تعذر تحميل خدمة الدخول، حدّث الصفحة');
       btn.disabled = true;
       try {
         if (authStep === 'phone') {
           const e164 = toE164(document.getElementById('authPhone').value);
-          if (authMode === 'register' && !name) return showAuthError('اكتب اسمك');
+          if (authMode === 'register' && !name) return showAuthError('اكتب اسمك الأول والثاني');
           if (!e164) return showAuthError('أدخل رقم جوال سعودي صحيح (مثال: 05xxxxxxxx)');
           // رمز أُرسل للرقم نفسه قبل أقل من دقيقة: لا نرسل رسالة ثانية
           if (!(smsConfirm && smsPhone === e164 && resendAt > Date.now())) await sendSmsCode(e164);
@@ -1679,14 +1695,15 @@
           if (code.length !== 6) return showAuthError('أدخل الرمز المكوّن من 6 أرقام');
           const cred = await smsConfirm.confirm(code);
           smsConfirm = null; resendAt = 0;
-          if (!cred.user.displayName) {
-            if (authMode !== 'register') return setAuthStep('name');
-            await cred.user.updateProfile({ displayName: name }).catch(() => {});
+          if (!hasFullName(cred.user)) {
+            if (authMode !== 'register' || !name) return setAuthStep('name');
+            try { await cred.user.updateProfile({ displayName: name }); } catch (e) { setAuthStep('name'); return showAuthError('تعذر حفظ اسمك، أعد المحاولة'); }
           }
         } else {
-          if (!name) return showAuthError('اكتب اسمك');
+          if (!name) return showAuthError('اكتب اسمك الأول والثاني');
           await fbAuth.currentUser.updateProfile({ displayName: name });
         }
+        acceptUser(fbAuth.currentUser);
         fillAuthName(); closeModal('authModal'); showToast('تم تسجيل الدخول ✓');
       } catch (e) {
         console.error('auth', e && e.code); showAuthError(authErrorText(e));
@@ -1696,7 +1713,11 @@
       if (!window.firebase || !FIREBASE_WEB_CONFIG.apiKey) return;
       const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(FIREBASE_WEB_CONFIG);
       fbAuth = app.auth(); fbAuth.languageCode = 'ar';
-      fbAuth.onAuthStateChanged(u => {
+      fbAuth.onAuthStateChanged(acceptUser);
+    }
+    // الحساب ما يُعتبر مسجلاً إلا باسم أول وثانٍ
+    function acceptUser(u) {
+        if (!hasFullName(u)) u = null;
         currentUser = u;
         // الحسابات القديمة (بكلمة مرور) تبقى مسجلة، ورقمها داخل البريد
         const authPhoneNumber = u && (u.phoneNumber || (u.email && u.email.endsWith('@' + AUTH_EMAIL_DOMAIN) ? u.email.split('@')[0] : ''));
@@ -1706,19 +1727,18 @@
         } else { loggedPhone = ''; localStorage.removeItem(LOGGED_PHONE_KEY); }
         applyAuthUI();
         if (u) syncFromFirebase();
-      });
     }
 
     (function () {
       const m = document.createElement('div'); m.id = 'authModal'; m.className = 'modal-backdrop';
       m.innerHTML = '<div class="modal-box" style="max-width:420px;"><div class="modal-header"><h3 id="authTitle" style="margin:0;">تسجيل الدخول</h3><button type="button" class="btn-secondary" onclick="closeModal(\'authModal\')">✕</button></div><form onsubmit="submitAuthForm(event)">'
-        + '<div id="authNameRow" style="display:none;margin-bottom:12px;"><label for="authName">الاسم</label><input id="authName" type="text" autocomplete="name" maxlength="60" placeholder="اسمك" /></div>'
-        + '<div id="authPhoneRow" style="margin-bottom:12px;"><label for="authPhone">رقم الجوال</label><input id="authPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="05xxxxxxxx" /><small style="display:block;margin-top:6px;color:var(--muted);">تصلك رسالة نصية فيها رمز الدخول.</small></div>'
+        + '<div id="authNameRow" style="display:none;margin-bottom:12px;"><p id="authNameHint" style="margin:0 0 12px;font-size:14px;color:var(--muted);"></p><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;"><div><label for="authName">الاسم الأول</label><input id="authName" type="text" autocomplete="given-name" maxlength="30" /></div><div><label for="authLast">الاسم الثاني</label><input id="authLast" type="text" autocomplete="family-name" maxlength="30" /></div></div></div>'
+        + '<div id="authPhoneRow" style="margin-bottom:12px;"><label for="authPhone">رقم الجوال</label><input id="authPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="05xxxxxxxx" /><small style="display:block;margin-top:6px;color:var(--muted);">تصلك رسالة نصية فيها رمز الدخول. محمي بواسطة reCAPTCHA وتنطبق عليه <a href="https://policies.google.com/privacy" target="_blank" rel="noopener" style="color:inherit;">خصوصية</a> و<a href="https://policies.google.com/terms" target="_blank" rel="noopener" style="color:inherit;">شروط</a> Google.</small></div>'
         + '<div id="authCodeRow" style="display:none;margin-bottom:12px;"><p id="authCodeHint" style="margin:0 0 10px;font-size:13px;color:var(--muted);"></p><label for="authCode">رمز التحقق</label><input id="authCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" style="text-align:center;font-size:22px;letter-spacing:8px;" />'
         + '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:10px;"><button type="button" class="btn-secondary" id="authResendBtn" onclick="resendSmsCode()">إعادة إرسال الرمز</button><button type="button" class="btn-secondary" onclick="setAuthStep(\'phone\')">تغيير الرقم</button></div></div>'
         + '<div id="authError" role="alert" style="display:none;color:#b3261e;font-size:13px;font-weight:bold;margin-bottom:10px;"></div>'
         + '<button type="submit" class="btn-primary" id="authSubmitBtn" style="width:100%;">أرسل رمز التحقق</button>'
-        + '<button type="button" class="btn-secondary" id="authSwitchBtn" style="width:100%;margin-top:8px;" onclick="setAuthMode(authMode === \'login\' ? \'register\' : \'login\')"></button><div id="authRecaptcha"></div></form></div>';
+        + '<button type="button" class="btn-secondary" id="authSwitchBtn" style="width:100%;margin-top:8px;" onclick="switchAuth()"></button><div id="authRecaptcha"></div></form></div>';
       document.body.appendChild(m);
       initAuth();
     })();
