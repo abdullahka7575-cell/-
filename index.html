@@ -1640,8 +1640,10 @@
         'auth/too-many-requests': 'محاولات كثيرة، انتظر قليلاً ثم أعد المحاولة',
         'auth/network-request-failed': 'تعذر الاتصال بالإنترنت',
         'auth/captcha-check-failed': 'تعذر التحقق من المتصفح، حدّث الصفحة وأعد المحاولة',
-        'auth/user-disabled': 'هذا الحساب موقوف، تواصل مع الفرع'
-      })[e && e.code] || 'تعذر إرسال الرمز حالياً، أعد المحاولة أو تواصل مع الفرع';
+        'auth/user-disabled': 'هذا الحساب موقوف، تواصل مع الفرع',
+        'auth/error-code:-39': 'ما قدرنا نرسل رمزاً لهذا الرقم الآن. انتظر شوي أو جرّب رقماً ثانياً، أو اطلب بالاتصال على الفرع (39)',
+        'auth/quota-exceeded': 'خدمة الرسائل مضغوطة الآن، أعد المحاولة بعد شوي أو اطلب بالاتصال على الفرع (Q)'
+      })[e && e.code] || `تعذر إرسال الرمز حالياً، أعد المحاولة أو تواصل مع الفرع (${String((e && (e.code || e.name)) || '؟').replace('auth/', '').slice(0, 40)})`;
     }
     async function resendSmsCode() {
       const btn = document.getElementById('authResendBtn'); if (btn.disabled) return;
