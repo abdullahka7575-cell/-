@@ -116,6 +116,7 @@
     .block-title { font:700 16px/1.5 var(--head); margin:20px 0 10px; }
     .pay { display:flex; align-items:center; gap:12px; min-height:52px; border-bottom:1px solid var(--border); cursor:pointer; font-weight:500; } .pay.off { color:#9b8a88; cursor:not-allowed; }
     .coupon { display:flex; gap:8px; align-items:center; } .coupon[hidden],.coupon-msg[hidden] { display:none; } .coupon input { flex:1; min-width:0; margin:0; } .coupon button { flex:none; min-height:48px; padding:0 20px; } .coupon.on { justify-content:space-between; background:#e2f3e8; color:#14613a; border-radius:14px; padding:8px 14px; font-weight:500; } .coupon.on button { min-height:44px; } .coupon-msg { color:#a32020; font-size:14px; font-weight:500; margin-top:8px; }
+    .push-ask { display:block; width:100%; margin:10px 0 14px; padding:14px 16px; border:0; border-radius:18px; background:var(--maroon); color:#fff; text-align:start; font:700 15px/1.6 var(--head); cursor:pointer; } .push-ask small { display:block; font:400 13px/1.6 inherit; font-family:inherit; opacity:.85; } .push-ask[hidden] { display:none; }
     .pay-now { background:#fff7e3; border:2px solid var(--gold-bright); border-radius:18px; padding:16px; margin:10px 0 14px; display:grid; gap:10px; } .pay-now strong { font:700 16px/1.5 var(--head); color:var(--maroon); } .pay-now span { font-size:14px; color:var(--muted); } .pay-now button { min-height:50px; font-size:16px; } .pay-top { display:flex; justify-content:space-between; align-items:center; gap:10px; } .pay-top b { font:700 24px/1.2 var(--head); font-variant-numeric:tabular-nums; } .pay-now .pay-over { display:none; color:#a32020; font-weight:700; } .pay-now.over button,.pay-now.over .pay-hint { display:none; } .pay-now.over .pay-over { display:block; } .pay-now.done { background:#e2f3e8; border-color:#1a7a43; } .pay-now.done strong { color:#14613a; }
     .summary-box { background:var(--surface-soft); border-radius:14px; padding:14px; margin:16px 0 12px; font-size:14px; } .summary-line { display:flex; justify-content:space-between; margin-bottom:6px; } .summary-line:last-child { margin:0; }
     .history-card { border:1px solid var(--border); border-radius:16px; padding:14px; margin-bottom:10px; }
@@ -1497,6 +1498,7 @@
 
     async function loginWithPhone() { openAuthModal('login'); }
     async function logoutPhone() {
+      if (window.pushOff) await window.pushOff();
       try { if (fbAuth) await fbAuth.signOut(); } catch (e) {}
       cart = []; coupon = null; couponMsg = ''; saveCart(); closeModal('phoneHistoryModal'); closeModal('cartModal'); showToast('تم تسجيل الخروج');
     }
@@ -1726,6 +1728,7 @@
           localStorage.setItem(LOGGED_PHONE_KEY, loggedPhone);
         } else { loggedPhone = ''; localStorage.removeItem(LOGGED_PHONE_KEY); }
         applyAuthUI();
+        if (window.pushRefresh) window.pushRefresh();
         if (u) syncFromFirebase();
     }
 
@@ -1995,7 +1998,7 @@
       var list = all.filter(function (o) { return norm(o.status) !== 'DONE' && (Date.now() - orderSortVal(o)) < 86400000 && !badOver(o); }).slice(0, 2);
       watchLive(all);
       var ask = list.find(function (o) { return norm(o.status) === 'AWAITING' && !isPaidOrder(o) && !o.switchCash && !askedIds[o.id]; });
-      box.innerHTML = list.map(cardHtml).join(''); paintPayClocks();
+      box.innerHTML = list.map(cardHtml).join(''); paintPayClocks(); if (window.pushPaint) window.pushPaint(list.length > 0);
       if (ask) { askedIds[ask.id] = 1; syncClock().then(paintPayClocks); if (navigator.vibrate) try { navigator.vibrate([200, 100, 200]); } catch (e) {} if (!document.querySelector('.modal-backdrop.open') || String(activeId) === String(ask.id)) window.openTrackModal(ask.id); }
       if (activeId && document.getElementById('trackModal').classList.contains('open')) paintModal();
     };
@@ -2065,11 +2068,15 @@
       if (targetId) openTrackModal(targetId);
     };
     var box = document.createElement('div'); box.id = 'trackBox';
-    var ms = document.querySelector('.order-panel'); if (ms) ms.after(box);
+    var ms = document.querySelector('.order-panel'); if (ms) { ms.after(box); box.insertAdjacentHTML('afterend', '<button type="button" class="push-ask" hidden></button>'); }
     var m = document.createElement('div'); m.id = 'trackModal'; m.className = 'modal-backdrop';
     m.onclick = function (e) { if (e.target.id === 'trackModal') closeModal('trackModal'); };
-    m.innerHTML = '<div class="modal-box track-big"><div class="modal-header"><h3 style="margin:0;">تتبع الطلب</h3><button type="button" class="btn-secondary" aria-label="إغلاق" onclick="closeModal(\'trackModal\')">✕</button></div><div id="trackBody" style="flex:1;"></div></div>';
+    m.innerHTML = '<div class="modal-box track-big"><div class="modal-header"><h3 style="margin:0;">تتبع الطلب</h3><button type="button" class="btn-secondary" aria-label="إغلاق" onclick="closeModal(\'trackModal\')">✕</button></div><button type="button" class="push-ask" hidden></button><div id="trackBody" style="flex:1;"></div></div>';
     document.body.appendChild(m);
+    function openWhenHere(id) {
+      var tries = 0, t = setInterval(function () { if (mine().some(function (o) { return String(o.id) === String(id); })) { clearInterval(t); askedIds[id] = 1; window.openTrackModal(id); } else if (++tries > 30) clearInterval(t); }, 500);
+    }
+    window.openOrderFromPush = openWhenHere;
     // الرجوع من صفحة الدفع لا يعني أن المبلغ وصل: ننتظر تأكيد البوابة
     try {
       var back = new URLSearchParams(location.search).get('paid'), kept = null;
@@ -2081,10 +2088,47 @@
         back = String(kept.id);
         backFrom = back; askedIds[back] = 1;
         setTimeout(function () { backFrom = null; renderTracker(); }, left);
-        var tries = 0, t = setInterval(function () { if (mine().some(function (o) { return String(o.id) === back; })) { clearInterval(t); window.openTrackModal(back); } else if (++tries > 20) clearInterval(t); }, 500);
+        openWhenHere(back);
       }
+      // جاي من ضغطة إشعار
+      var fromPush = new URLSearchParams(location.search).get('order');
+      if (fromPush) { history.replaceState(null, '', location.pathname); openWhenHere(fromPush); }
     } catch (e) {}
     renderTracker();
+  })();
+  </script>
+  <!-- إشعارات الطلب -->
+  <script src="push.js"></script>
+  <script>
+  (function () {
+    if (typeof initPush !== 'function') return;
+    var state = 'none', active = false, TXT = {
+      ask: ['فعّل إشعارات الطلب', 'نبلغك أول ما نقبل طلبك وإذا طلع مع المندوب، حتى لو الموقع مقفول.'],
+      install: ['تبي إشعارات عن طلبك؟', 'على الآيفون لازم تضيف الموقع لشاشتك أول، وتفتحه من الأيقونة. اضغط هنا للطريقة.']
+    };
+    var p = initPush({
+      role: 'customer', db: FIREBASE_DB_URL,
+      user: function () { return currentUser ? currentUser.uid : ''; },
+      token: function () { return currentUser.getIdToken(); },
+      paint: function (s) { state = s; paint(); },
+      opened: function (id) { if (id) { syncFromFirebase(); window.openOrderFromPush(id); } }
+    });
+    function paint() {
+      document.querySelectorAll('.push-ask').forEach(function (b) {
+        b.hidden = !(active && TXT[state]);
+        if (TXT[state]) b.innerHTML = TXT[state][0] + '<small>' + TXT[state][1] + '</small>';
+      });
+    }
+    document.querySelectorAll('.push-ask').forEach(function (b) {
+      b.onclick = async function () {
+        if (state === 'install') return installApp();
+        b.disabled = true; var ok = await p.enable(); b.disabled = false;
+        showToast(ok ? 'تم، بتوصلك إشعارات طلبك' : (state === 'blocked' ? 'الإشعارات مقفلة من إعدادات جوالك' : 'ما تفعّلت الإشعارات، جرب مرة ثانية'));
+      };
+    });
+    window.pushPaint = function (on) { active = on; paint(); };
+    window.pushRefresh = p.refresh; window.pushOff = p.off;
+    renderTracker(); p.refresh();
   })();
   </script>
 </body>
