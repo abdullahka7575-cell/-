@@ -127,7 +127,8 @@
     .hero-acts { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; } .hero-acts button { display:inline-flex; align-items:center; gap:8px; min-height:46px; padding:0 16px; border-radius:99px; background:#4c050a; color:#fff; font-size:15px; font-weight:700; } .hero-acts #howBtn { background:#fff; color:var(--maroon); } .hero-acts .i { width:22px; height:22px; }
     /* شارة التحقق مخفية، والتنويه المطلوب بدلها مكتوب في نافذة الدخول */
     .grecaptcha-badge { visibility:hidden !important; }
-    #howModal .modal-box { max-width:440px; } #howVideo { display:block; width:auto; max-width:100%; height:min(72vh,720px); aspect-ratio:9/16; margin:0 auto; border-radius:16px; background:#4c050a; }
+    #howModal .modal-box, #installModal .modal-box { max-width:440px; } #howVideo, #installVideo { display:block; width:auto; max-width:100%; height:min(72vh,720px); aspect-ratio:9/16; margin:0 auto; border-radius:16px; background:#4c050a; }
+    #installVideo[hidden], .install-steps[hidden] { display:none; } #installNote { margin:0 0 12px; font-size:15px; } #installNote:not([hidden]) + #installVideo { height:min(58vh,720px); }
     .install-steps { margin:0; padding:0 24px 12px 0; display:grid; gap:14px; font-size:16px; } .install-steps svg { width:22px; height:22px; vertical-align:-5px; color:var(--maroon); }
     .site-foot { background:var(--maroon-dark); color:#fff; margin-top:46px; padding:34px 0 calc(110px + env(safe-area-inset-bottom)); font-size:14px; } .site-foot a { color:#fff; }
     .foot-grid { display:grid; gap:26px; } .site-foot h2 { font-size:18px; margin-bottom:8px; } .foot-links { display:flex; flex-wrap:wrap; gap:4px 20px; } .foot-links a { padding:6px 0; }
@@ -316,7 +317,9 @@
   <div id="installModal" class="modal-backdrop" onclick="backdropClose(event, 'installModal')">
     <div class="modal-box">
       <div class="modal-header"><h3>أضفه لشاشتك</h3><button type="button" class="btn-secondary" aria-label="إغلاق" onclick="closeModal('installModal')">✕</button></div>
-      <ol class="install-steps" id="installSteps"></ol>
+      <p id="installNote" hidden></p>
+      <video id="installVideo" controls playsinline preload="none"></video>
+      <ol class="install-steps" id="installSteps" hidden></ol>
     </div>
   </div>
 
@@ -1224,14 +1227,21 @@
       if (installPrompt) { const p = installPrompt; installPrompt = null; p.prompt(); return; }
       const share = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.500M8 7l4-3.500L16 7M7 10.500H5v10h14v-10h-2"/></svg>';
       const inApp = /Instagram|FBAN|FBAV|Snapchat|TikTok|musical_ly|Twitter/i.test(navigator.userAgent);
-      const steps = [...(inApp ? [`افتح الموقع في ${IS_IOS ? 'Safari' : 'Chrome'} بدل هذا التطبيق: <b dir="ltr">alrewaqalennaby.com</b>`] : []), ...(IS_IOS
+      const note = document.getElementById('installNote'), list = document.getElementById('installSteps'), v = document.getElementById('installVideo');
+      note.hidden = !inApp; note.innerHTML = `أول افتح الموقع في ${IS_IOS ? 'Safari' : 'متصفح جوالك'} بدل هذا التطبيق: <b dir="ltr">alrewaqalennaby.com</b>`;
+      const steps = IS_IOS
         ? [`اضغط زر المشاركة ${share} في شريط المتصفح. إذا ما لقيته، اضغط النقاط الثلاث أول.`, 'انزل تحت واختر <b>إضافة إلى الشاشة الرئيسية</b>.', 'اضغط <b>إضافة</b>، وتطلع لك أيقونة الرواق العنابي.']
-        : ['اضغط النقاط الثلاث فوق في المتصفح.', 'اختر <b>إضافة إلى الشاشة الرئيسية</b> أو <b>تثبيت التطبيق</b>.', 'وافق، وتطلع لك أيقونة الرواق العنابي.'])];
-      document.getElementById('installSteps').innerHTML = steps.map(s => `<li>${s}</li>`).join('');
-      document.getElementById('installModal').classList.add('open');
+        : ['اضغط النقاط الثلاث في المتصفح.', 'اختر <b>إضافة إلى الشاشة الرئيسية</b> أو <b>تثبيت التطبيق</b>.', 'وافق، وتطلع لك أيقونة الرواق العنابي.'];
+      list.innerHTML = steps.map(s => `<li>${s}</li>`).join('');
+      // المقطع يشرح الخطوات. إذا ما اشتغل تظهر مكتوبة بدله
+      const file = IS_IOS ? 'add-iphone' : 'add-android';
+      v.hidden = false; list.hidden = true; v.onerror = () => { v.hidden = true; list.hidden = false; };
+      if (!v.getAttribute('src') || v.error) { v.poster = file + '.jpg'; v.src = file + '.mp4'; }
+      document.getElementById('installModal').classList.add('open'); v.currentTime = 0;
+      const p = v.play(); if (p) p.catch(() => {});
     }
     paintInstall();
-    function closeModal(id) { const el = document.getElementById(id); if (el) el.classList.remove('open'); if (id === 'howModal') document.getElementById('howVideo').pause(); }
+    function closeModal(id) { const el = document.getElementById(id); if (el) el.classList.remove('open'); if (el) el.querySelectorAll('video').forEach(v => v.pause()); }
     function backdropClose(e, id) { if (e.target && e.target.id === id) closeModal(id); }
 
     function changeCartQty(idx, delta) {
