@@ -120,7 +120,7 @@
     .summary-box { background:var(--surface-soft); border-radius:14px; padding:14px; margin:16px 0 12px; font-size:14px; } .summary-line { display:flex; justify-content:space-between; margin-bottom:6px; } .summary-line:last-child { margin:0; }
     .history-card { border:1px solid var(--border); border-radius:16px; padding:14px; margin-bottom:10px; }
     .zone-banner { margin:12px 0; padding:11px 14px; border-radius:12px; border:1px solid; font-size:14px; font-weight:500; }
-    #deliveryMap { height:min(44dvh,360px); border-radius:16px; margin-top:12px; position:relative; z-index:1; background:#eee7e4; } .leaflet-container { font-family:inherit; }
+    #deliveryMap,#googleMap { height:min(44dvh,360px); border-radius:16px; margin-top:12px; position:relative; z-index:1; background:#eee7e4; } .leaflet-container { font-family:inherit; }
     .toast { position:fixed; z-index:300; top:calc(14px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 32px); background:var(--text); color:#fff; padding:12px 20px; border-radius:14px; font-size:14px; font-weight:500; display:none; text-align:center; }
 
     .hero-acts { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; } .hero-acts button { display:inline-flex; align-items:center; gap:8px; min-height:46px; padding:0 16px; border-radius:99px; background:#4c050a; color:#fff; font-size:15px; font-weight:700; } .hero-acts #howBtn { background:#fff; color:var(--maroon); } .hero-acts .i { width:22px; height:22px; }
@@ -1763,7 +1763,7 @@
       fetch('roads.json', stop ? { signal: stop.signal } : {}).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (g) {
         g.data = g.rows.map(function (row) { var v = 0, out = new Uint16Array(row.length); for (var i = 0; i < row.length; i++) { var z = row.charCodeAt(i); z = (z > 92 ? z - 1 : z) - 35; v += z & 1 ? -(z + 1) / 2 : z / 2; out[i] = v; } return out; });
         g.rows = null; roads = g; roadsState = 'ready';
-      }).catch(function () { roadsState = 'failed'; setTimeout(function () { if (roadsState === 'failed') roadsState = ''; }, 15000); }).then(function () { clearTimeout(t); if (picked) setPin(picked.lat, picked.lng, false); });
+      }).catch(function () { roadsState = 'failed'; setTimeout(function () { if (roadsState === 'failed') roadsState = ''; }, 15000); }).then(function () { clearTimeout(t); if (picked && counting) setPin(picked.lat, picked.lng, false); });
     }
     function roadKm(o, p) {
       var straight = km(o, p), d = 0;
@@ -1774,7 +1774,61 @@
       approx = !d;
       return Math.round((d || straight * ROAD_FACTOR) * 10) / 10;
     }
-    var map, pin, branchPin, picked, ok = false, msg = 'حدّد موقع التوصيل على الخريطة', distKm = 0, fee = 0, cfgKey = '';
+    // خرائط قوقل: تعمل إذا وُجد المفتاح في الإعدادات (settings/mapsKey، مقيّد بدومين الموقع).
+    // تُحمّل عند فتح نافذة العنوان فقط، وإذا تعطلت أو انتهى حدها اليومي نرجع للخريطة والحساب الاحتياطي
+    var G = { wait: null, down: false, map: null, me: null, branch: null, path: null, seq: 0, routes: {} };
+    function late(promise, ms) { return Promise.race([promise, new Promise(function (_, no) { setTimeout(function () { no(new Error('TIMEOUT')); }, ms); })]); }
+    function googleOn() { return Boolean(!G.down && (storeData.settings || {}).mapsKey); }
+    function googleDown() {
+      if (G.down) return; G.down = true;
+      document.getElementById('googleMap').style.display = 'none';
+      if (window.L) { document.getElementById('deliveryMap').style.display = ''; if (map) setTimeout(function () { map.invalidateSize(); }, 80); }
+      if (picked) setPin(picked.lat, picked.lng, true);
+    }
+    function originOf(c) { return { lat: Number(c.lat) || D.lat, lng: Number(c.lng) || D.lng }; }
+    function dot(size, fill, stroke, weight) { return { path: google.maps.SymbolPath.CIRCLE, scale: size, fillColor: fill, fillOpacity: 1, strokeColor: stroke, strokeWeight: weight }; }
+    function openGoogle() {
+      if (!googleOn()) return;
+      document.getElementById('deliveryMap').style.display = 'none'; document.getElementById('googleMap').style.display = '';
+      if (G.wait) return;
+      window.gm_authFailure = googleDown;
+      G.wait = late(new Promise(function (yes, no) {
+        window.onGoogleMaps = yes;
+        var t = document.createElement('script'); t.async = true; t.onerror = no;
+        t.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(storeData.settings.mapsKey) + '&v=weekly&language=ar&region=SA&loading=async&callback=onGoogleMaps';
+        document.head.appendChild(t);
+      }).then(function () { return Promise.all([google.maps.importLibrary('maps'), google.maps.importLibrary('marker'), google.maps.importLibrary('routes')]); }), 10000).then(function () {
+        if (G.down) return;
+        var o = originOf(cfg());
+        G.map = new google.maps.Map(document.getElementById('googleMap'), { center: o, zoom: 13, gestureHandling: 'greedy', streetViewControl: false, fullscreenControl: false, clickableIcons: false });
+        G.branch = new google.maps.Marker({ map: G.map, position: o, title: 'الرواق العنابي', icon: dot(7, '#fff', '#780f16', 3) });
+        G.map.addListener('click', function (e) { setPin(e.latLng.lat(), e.latLng.lng(), false); });
+        if (picked) setPin(picked.lat, picked.lng, true);
+      }).catch(googleDown);
+    }
+    function drawGoogle(pan) {
+      if (!G.map || !picked) return;
+      if (!G.me) {
+        G.me = new google.maps.Marker({ map: G.map, position: picked, draggable: true, title: 'موقع التوصيل' });
+        G.me.addListener('dragend', function (e) { setPin(e.latLng.lat(), e.latLng.lng(), false); });
+      } else G.me.setPosition(picked);
+      if (G.path) { G.path.setMap(null); G.path = null; }
+      if (pan) G.map.panTo(picked);
+    }
+    // مسافة القيادة من قوقل. النقطة نفسها لا تُحسب مرتين
+    function googleRoute(o, p) {
+      var k = [o.lat, o.lng, p.lat, p.lng].join();
+      if (!G.routes[k]) {
+        G.routes[k] = late(google.maps.importLibrary('routes').then(function (lib) { return lib.Route.computeRoutes({ origin: o, destination: p, travelMode: 'DRIVING', fields: ['distanceMeters', 'path'] }); }), 8000).then(function (x) {
+          var best = x && x.routes && x.routes[0];
+          if (!best || !(best.distanceMeters >= 0)) throw new Error('NO_ROUTE');
+          return best;
+        });
+        G.routes[k].catch(function () { delete G.routes[k]; });
+      }
+      return G.routes[k];
+    }
+    var map, pin, branchPin, picked, counting = false, ok = false, msg = 'حدّد موقع التوصيل على الخريطة', distKm = 0, fee = 0, cfgKey = '';
     function cfg() { return Object.assign({}, D, storeData.delivery || {}); }
     function num(v, d) { return v !== '' && v !== null && v !== undefined && isFinite(v) ? Number(v) : d; } // الصفر قيمة صحيحة
     function km(a, b) {
@@ -1783,23 +1837,40 @@
       return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
     }
     function setPin(lat, lng, pan) {
-      var c = cfg(), o = { lat: Number(c.lat) || D.lat, lng: Number(c.lng) || D.lng };
+      var c = cfg(), o = originOf(c), seq = ++G.seq;
       picked = { lat: +(+lat).toFixed(6), lng: +(+lng).toFixed(6) };
-      if (!roads) loadRoads();
-      distKm = roadKm(o, picked);
-      fee = Math.max(num(c.minFee, D.minFee), Math.ceil(distKm - 1e-9) * num(c.perKm, D.perKm));
-      ok = distKm <= (Number(c.maxKm) || D.maxKm);
-      if (roadsState === 'loading') { ok = false; msg = 'نحسب مسافة الطريق...'; }
-      else msg = ok ? '' : 'خارج نطاق التوصيل (الحد ' + c.maxKm + ' كم).';
+      var done = function (d) {
+        counting = false; distKm = d;
+        fee = Math.max(num(c.minFee, D.minFee), Math.ceil(distKm - 1e-9) * num(c.perKm, D.perKm));
+        ok = distKm <= (Number(c.maxKm) || D.maxKm);
+        msg = ok ? '' : 'خارج نطاق التوصيل (الحد ' + c.maxKm + ' كم).';
+      };
+      var wait = function () { counting = true; ok = false; distKm = 0; fee = 0; msg = 'نحسب مسافة الطريق...'; };
+      var own = function () { if (!roads) loadRoads(); if (roadsState === 'loading') wait(); else done(roadKm(o, picked)); };
+      var show = function () { paint(); if (document.getElementById('cartModal').classList.contains('open')) renderCartSummary(); };
+      var straight = km(o, picked);
+      if (straight > (Number(c.maxKm) || D.maxKm)) { approx = true; done(Math.round(straight * 10) / 10); }
+      else if (googleOn() && G.wait) {
+        wait();
+        G.wait.then(function () { if (G.down || seq !== G.seq) return; return googleRoute(o, picked); }).then(function (best) {
+          if (!best || seq !== G.seq) return;
+          approx = false; done(Math.round(best.distanceMeters / 100) / 10);
+          if (G.path) G.path.setMap(null);
+          if (best.path && best.path.length) {
+            G.path = new google.maps.Polyline({ map: G.map, path: best.path, strokeColor: '#780f16', strokeWeight: 5, strokeOpacity: .85 });
+            var b = new google.maps.LatLngBounds(); best.path.forEach(function (q) { b.extend(q); }); b.extend(picked); G.map.fitBounds(b, 36);
+          }
+          show();
+        }).catch(function () { if (seq !== G.seq) return; own(); show(); });
+      } else own();
       if (map) {
         if (!pin) pin = L.circleMarker([picked.lat, picked.lng], { radius: 9, color: '#fff', weight: 2, fillColor: '#6e1c22', fillOpacity: 1 }).addTo(map);
         else pin.setLatLng([picked.lat, picked.lng]);
         if (pan) map.panTo([picked.lat, picked.lng]);
       }
-      var link = 'https://maps.google.com/?q=' + picked.lat.toFixed(6) + ',' + picked.lng.toFixed(6);
-      syncCustomerFields('mapLink', link);
-      paint();
-      if (document.getElementById('cartModal').classList.contains('open')) renderCartSummary();
+      drawGoogle(pan);
+      syncCustomerFields('mapLink', 'https://maps.google.com/?q=' + picked.lat.toFixed(6) + ',' + picked.lng.toFixed(6));
+      show();
     }
     function paint() { paintBanner(); renderAddressRow(); }
     function paintBanner() {
@@ -1811,7 +1882,7 @@
       }
       if (!ok) {
         el.style.cssText = 'border-color:#e4b5b5;background:#fdeaea;color:#9c2b2b;';
-        if (roadsState === 'loading') { el.style.cssText = ''; el.textContent = msg; return; }
+        if (counting) { el.style.cssText = ''; el.textContent = msg; return; }
         el.textContent = msg + ' مسافة الطريق ' + distKm.toFixed(1) + ' كم.';
         return;
       }
@@ -1831,6 +1902,7 @@
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap, Overture Maps' }).addTo(map);
         map.on('click', function (e) { setPin(e.latlng.lat, e.latlng.lng, false); });
       } else map.setView(o, 12);
+      if (G.map) { G.branch.setPosition(originOf(c)); G.map.setCenter(originOf(c)); }
       if (branchPin) map.removeLayer(branchPin);
       branchPin = L.circleMarker(o, { radius: 7, color: '#6e1c22', weight: 3, fillColor: '#fff', fillOpacity: 1 }).addTo(map);
       if (picked) setPin(picked.lat, picked.lng, false); else paint();
@@ -1842,6 +1914,7 @@
       btn.innerHTML = '<button type="button" class="btn-secondary" style="width:100%;" onclick="locateMe()">استخدم موقعي الحالي</button>';
       grid.insertBefore(btn, grid.firstChild);
       var m = document.createElement('div'); m.id = 'deliveryMap'; box.insertBefore(m, document.getElementById('quickZoneBanner'));
+      var gm = document.createElement('div'); gm.id = 'googleMap'; gm.style.display = 'none'; box.insertBefore(gm, m);
     }
     var df = document.getElementById('deliveryFields');
     if (df) ['modalDistrictSelect', 'checkoutMapLink'].forEach(function (id) { // الحقل وعنوانه: الموقع يُؤخذ من الخريطة
@@ -1867,7 +1940,7 @@
     window.isDeliveryMapReady = function () { return Boolean(picked && ok); };
     window.getDeliveryMapMsg = function () { return msg; };
     window.onStoreMapCfgSync = window.updateZoneBanner;
-    window.onDeliveryMapResize = function () { if (!roads) loadRoads(); if (map) setTimeout(function () { map.invalidateSize(); }, 80); };
+    window.onDeliveryMapResize = function () { if (!document.getElementById('addressModal').classList.contains('open')) return; openGoogle(); if (!googleOn() && !roads) loadRoads(); if (map) setTimeout(function () { map.invalidateSize(); }, 80); };
     drawOrigin();
   })();
   </script>
