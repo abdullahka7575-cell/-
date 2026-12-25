@@ -1754,7 +1754,27 @@
   <script>
   (function () {
     var D = { perKm: 2, minFee: 10, maxKm: 30, minOrder: 30, lat: 21.5833, lng: 39.2083 };
-    var map, pin, circle, line, picked, ok = false, msg = 'حدّد موقع التوصيل على الخريطة', distKm = 0, fee = 0, cfgKey = '';
+    // مسافة الشوارع من الفرع لكل مربع 100 متر، محسوبة مسبقاً من بيانات الطرق المفتوحة (roads.json)
+    // إذا تعذر تحميلها أو تغيّر موقع الفرع: تقدير من الخط المستقيم × متوسط التفاف الشوارع في جدة
+    var ROAD_FACTOR = 1.43, roads = null, roadsState = '', approx = false;
+    function loadRoads() {
+      if (roadsState) return; roadsState = 'loading';
+      var stop = window.AbortController && new AbortController(), t = setTimeout(function () { if (stop) stop.abort(); }, 8000);
+      fetch('roads.json', stop ? { signal: stop.signal } : {}).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (g) {
+        g.data = g.rows.map(function (row) { var v = 0, out = new Uint16Array(row.length); for (var i = 0; i < row.length; i++) { var z = row.charCodeAt(i); z = (z > 92 ? z - 1 : z) - 35; v += z & 1 ? -(z + 1) / 2 : z / 2; out[i] = v; } return out; });
+        g.rows = null; roads = g; roadsState = 'ready';
+      }).catch(function () { roadsState = 'failed'; setTimeout(function () { if (roadsState === 'failed') roadsState = ''; }, 15000); }).then(function () { clearTimeout(t); if (picked) setPin(picked.lat, picked.lng, false); });
+    }
+    function roadKm(o, p) {
+      var straight = km(o, p), d = 0;
+      if (roads && km(o, roads) < 0.15) {
+        var row = roads.data[Math.round((p.lat - roads.lat) * roads.ky / roads.cell) + roads.half];
+        d = row && row[Math.round((p.lng - roads.lng) * roads.kx / roads.cell) + roads.half] * roads.unit || 0;
+      }
+      approx = !d;
+      return Math.round((d || straight * ROAD_FACTOR) * 10) / 10;
+    }
+    var map, pin, branchPin, picked, ok = false, msg = 'حدّد موقع التوصيل على الخريطة', distKm = 0, fee = 0, cfgKey = '';
     function cfg() { return Object.assign({}, D, storeData.delivery || {}); }
     function num(v, d) { return v !== '' && v !== null && v !== undefined && isFinite(v) ? Number(v) : d; } // الصفر قيمة صحيحة
     function km(a, b) {
@@ -1764,16 +1784,16 @@
     }
     function setPin(lat, lng, pan) {
       var c = cfg(), o = { lat: Number(c.lat) || D.lat, lng: Number(c.lng) || D.lng };
-      picked = { lat: +lat, lng: +lng };
-      distKm = km(o, picked);
-      fee = Math.max(num(c.minFee, D.minFee), Math.ceil(distKm) * num(c.perKm, D.perKm));
+      picked = { lat: +(+lat).toFixed(6), lng: +(+lng).toFixed(6) };
+      if (!roads) loadRoads();
+      distKm = roadKm(o, picked);
+      fee = Math.max(num(c.minFee, D.minFee), Math.ceil(distKm - 1e-9) * num(c.perKm, D.perKm));
       ok = distKm <= (Number(c.maxKm) || D.maxKm);
-      msg = ok ? '' : 'خارج نطاق التوصيل (الحد ' + c.maxKm + ' كم).';
+      if (roadsState === 'loading') { ok = false; msg = 'نحسب مسافة الطريق...'; }
+      else msg = ok ? '' : 'خارج نطاق التوصيل (الحد ' + c.maxKm + ' كم).';
       if (map) {
         if (!pin) pin = L.circleMarker([picked.lat, picked.lng], { radius: 9, color: '#fff', weight: 2, fillColor: '#6e1c22', fillOpacity: 1 }).addTo(map);
         else pin.setLatLng([picked.lat, picked.lng]);
-        if (line) map.removeLayer(line);
-        line = L.polyline([[o.lat, o.lng], [picked.lat, picked.lng]], { color: '#6e1c22', dashArray: '5,6', weight: 2 }).addTo(map);
         if (pan) map.panTo([picked.lat, picked.lng]);
       }
       var link = 'https://maps.google.com/?q=' + picked.lat.toFixed(6) + ',' + picked.lng.toFixed(6);
@@ -1791,11 +1811,12 @@
       }
       if (!ok) {
         el.style.cssText = 'border-color:#e4b5b5;background:#fdeaea;color:#9c2b2b;';
-        el.textContent = msg + ' المسافة ' + distKm.toFixed(1) + ' كم.';
+        if (roadsState === 'loading') { el.style.cssText = ''; el.textContent = msg; return; }
+        el.textContent = msg + ' مسافة الطريق ' + distKm.toFixed(1) + ' كم.';
         return;
       }
       el.style.cssText = 'border-color:#8bc9a2;background:#f3fbf6;color:#176637;';
-      el.textContent = 'المسافة: ' + distKm.toFixed(1) + ' كم | التوصيل: ' + fee + ' ر.س | الحد الأدنى: ' + c.minOrder + ' ر.س';
+      el.textContent = 'مسافة الطريق: ' + (approx ? 'تقريباً ' : '') + distKm.toFixed(1) + ' كم | التوصيل: ' + fee + ' ر.س | الحد الأدنى: ' + c.minOrder + ' ر.س';
     }
     function drawOrigin() {
       var c = cfg(), o = [Number(c.lat) || D.lat, Number(c.lng) || D.lng];
@@ -1807,11 +1828,11 @@
       }
       if (!map) {
         map = L.map('deliveryMap').setView(o, 12);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(map);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap, Overture Maps' }).addTo(map);
         map.on('click', function (e) { setPin(e.latlng.lat, e.latlng.lng, false); });
       } else map.setView(o, 12);
-      if (circle) map.removeLayer(circle);
-      circle = L.circle(o, { radius: (Number(c.maxKm) || D.maxKm) * 1000, color: '#6e1c22', fillColor: '#6e1c22', fillOpacity: 0.06, weight: 1.5 }).addTo(map);
+      if (branchPin) map.removeLayer(branchPin);
+      branchPin = L.circleMarker(o, { radius: 7, color: '#6e1c22', weight: 3, fillColor: '#fff', fillOpacity: 1 }).addTo(map);
       if (picked) setPin(picked.lat, picked.lng, false); else paint();
     }
     var box = document.getElementById('deliveryAddressSection'), grid = box && box.querySelector('.delivery-grid');
@@ -1846,7 +1867,7 @@
     window.isDeliveryMapReady = function () { return Boolean(picked && ok); };
     window.getDeliveryMapMsg = function () { return msg; };
     window.onStoreMapCfgSync = window.updateZoneBanner;
-    window.onDeliveryMapResize = function () { if (map) setTimeout(function () { map.invalidateSize(); }, 80); };
+    window.onDeliveryMapResize = function () { if (!roads) loadRoads(); if (map) setTimeout(function () { map.invalidateSize(); }, 80); };
     drawOrigin();
   })();
   </script>
