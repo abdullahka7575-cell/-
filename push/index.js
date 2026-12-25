@@ -88,6 +88,8 @@ function notesFor(id, o) {
 }
 async function onOrder(id) {
   const o = await get('orders/' + id);
+  // قائمة صغيرة بالطلبات التي تنتظر الدفع، يمر عليها sweepUnpaid كل دقيقة
+  await db().ref('awaiting/' + id).set(o && o.status === 'AWAITING' && !o.pushTest && (o.payment || {}).status !== 'CAPTURED' && o.switchCash !== true ? Number(o.payAskedAt) || Date.now() : null);
   if (!o) return db().ref('pushSent/' + id).remove();
   if (o.pushTest === true) return db().ref('pushCheck/' + id).set(NOW);
   if (Date.now() - Number(o.ts) > OLD) return;
@@ -108,14 +110,39 @@ functions.cloudEvent('pushOrder', async e => {
   await onOrder(m[1]);
 });
 
+// ---------- إلغاء الطلب غير المدفوع حتى لو اللوحة وصفحة العميل مقفولتين ----------
+const PAY_WINDOW = 600000, GRACE = 60000, GRACE_OPENED = 120000; // نفس مهلة خادم الدفع
+async function sweepOne(id) {
+  const ref = db().ref('orders/' + id), o = (await ref.get()).val();
+  if (!o || o.status !== 'AWAITING') return db().ref('awaiting/' + id).remove();
+  const t = await ref.transaction(c => {
+    if (c === null) return null;
+    const due = Number(c.payAskedAt) + PAY_WINDOW + (c.payOpened ? GRACE_OPENED : GRACE);
+    if (c.status !== 'AWAITING' || (c.payment || {}).status === 'CAPTURED' || c.switchCash === true || !(Date.now() > due)) return undefined;
+    return { ...c, status: 'REJECTED', rejectReason: 'PAYMENT_TIMEOUT' };
+  });
+  if (!t.committed || !t.snapshot.exists()) return;
+  await db().ref().update({ [`orderTracking/${id}/status`]: 'REJECTED', [`orderTracking/${id}/rejectReason`]: 'PAYMENT_TIMEOUT', [`orderTracking/${id}/updatedAt`]: NOW, ['awaiting/' + id]: null });
+  console.log('cancelled unpaid', id);
+}
+exports.sweepUnpaid = async (req, res) => {
+  const ids = Object.keys(await get('awaiting') || {}).filter(okKey);
+  const r = await Promise.allSettled(ids.map(sweepOne)), bad = r.filter(x => x.status === 'rejected');
+  bad.forEach(x => console.error('sweep', x.reason && x.reason.message));
+  return res.status(bad.length ? 500 : 200).json({ checked: ids.length });
+};
+
 // يشغله سكربت التركيب: يتأكد أن تغيير الطلبات يوصل فعلاً، وبعدها فقط يظهر زر الإشعارات في الصفحات
 async function selfTest(res) {
-  const id = 'pushtest-' + crypto.randomBytes(5).toString('hex'); let ok = false;
+  const id = 'pushtest-' + crypto.randomBytes(5).toString('hex'); let ok = false, cancel = false;
   try {
     await db().ref('orders/' + id).set({ id, status: 'DONE', pushTest: true, ts: Date.now() });
     for (let i = 0; i < 40 && !ok; i++) { await new Promise(r => setTimeout(r, 1000)); ok = Boolean(await get('pushCheck/' + id)); }
     if (ok) await db().ref('settings/pushKey').set(VAPID.publicKey);
-    return res.json({ trigger: ok });
+    // مؤقت الإلغاء: نضع اسماً لطلب غير موجود، والمرور القادم يشيله
+    await db().ref('awaiting/' + id).set(1);
+    for (let i = 0; i < 80 && !cancel; i++) { await new Promise(r => setTimeout(r, 1000)); cancel = !await get('awaiting/' + id); }
+    return res.json({ trigger: ok, cancel });
   } catch (e) { return res.status(500).json({ trigger: false, why: e.message }); }
-  finally { await db().ref().update({ ['orders/' + id]: null, ['pushCheck/' + id]: null }).catch(() => {}); }
+  finally { await db().ref().update({ ['orders/' + id]: null, ['pushCheck/' + id]: null, ['awaiting/' + id]: null }).catch(() => {}); }
 }
