@@ -86,10 +86,32 @@ function notesFor(id, o) {
   if (d && o.driverAccepted !== true && ['PREPARING', 'READY'].includes(st)) out.push({ key: 'drv-' + d, to: 'driver/' + d, ttl: 1800, msg: { title: `طلب جديد لك ${no}`, body: 'افتح البوابة واقبل الطلب.', tag: 'o-' + id } });
   return out.filter(n => n.to === 'shop' || okKey(n.to.split('/')[1]));
 }
+// ---------- عدد طلبات التوصيل الجارية: منه يحسب موقع العميل وقت التوصيل ----------
+const ENDED = ['DONE', 'DELIVERED', 'COMPLETED', 'COMPLETE', 'REJECTED', 'REJECT', 'CANCELLED', 'CANCELED'];
+const running = o => Boolean(o && o.type === 'DELIVERY' && !o.isDemo && !o.pushTest && Date.now() - Number(o.ts) < OLD && !ENDED.includes(clean(o.status).toUpperCase()));
+async function saveLoad() {
+  // نعيد العد بعد الكتابة: لو تغيّر طلب ثاني بنفس اللحظة ما يبقى رقم قديم
+  for (let i = 0, last = -1; i < 5; i++) {
+    const n = Object.keys(await get('deliveryActive') || {}).length;
+    if (n === last) return;
+    if (await get('settings/deliveryLoad') !== n) await db().ref('settings/deliveryLoad').set(n);
+    last = n;
+  }
+}
+async function trackDelivery(id, o) {
+  await db().ref('deliveryActive/' + id).set(running(o) ? Number(o.ts) : null);
+  await saveLoad();
+}
+async function recountDelivery() {
+  const ids = Object.keys(await get('deliveryActive') || {}).filter(okKey);
+  await Promise.all(ids.map(async id => { if (!running(await get('orders/' + id))) await db().ref('deliveryActive/' + id).remove(); }));
+  await saveLoad();
+}
 async function onOrder(id) {
   const o = await get('orders/' + id);
   // قائمة صغيرة بالطلبات التي تنتظر الدفع، يمر عليها sweepUnpaid كل دقيقة
   await db().ref('awaiting/' + id).set(o && o.status === 'AWAITING' && !o.pushTest && (o.payment || {}).status !== 'CAPTURED' && o.switchCash !== true ? Number(o.payAskedAt) || Date.now() : null);
+  await trackDelivery(id, o);
   if (!o) return db().ref('pushSent/' + id).remove();
   if (o.pushTest === true) return db().ref('pushCheck/' + id).set(NOW);
   if (Date.now() - Number(o.ts) > OLD) return;
@@ -127,7 +149,7 @@ async function sweepOne(id) {
 }
 exports.sweepUnpaid = async (req, res) => {
   const ids = Object.keys(await get('awaiting') || {}).filter(okKey);
-  const r = await Promise.allSettled(ids.map(sweepOne)), bad = r.filter(x => x.status === 'rejected');
+  const r = await Promise.allSettled([...ids.map(sweepOne), recountDelivery()]), bad = r.filter(x => x.status === 'rejected');
   bad.forEach(x => console.error('sweep', x.reason && x.reason.message));
   return res.status(bad.length ? 500 : 200).json({ checked: ids.length });
 };
@@ -139,6 +161,9 @@ async function selfTest(res) {
     await db().ref('orders/' + id).set({ id, status: 'DONE', pushTest: true, ts: Date.now() });
     for (let i = 0; i < 40 && !ok; i++) { await new Promise(r => setTimeout(r, 1000)); ok = Boolean(await get('pushCheck/' + id)); }
     if (ok) await db().ref('settings/pushKey').set(VAPID.publicKey);
+    // الطلبات الجارية وقت التركيب تدخل في العد
+    await Promise.all(Object.entries(await get('orders') || {}).filter(([k, o]) => okKey(k) && running(o)).map(([k, o]) => db().ref('deliveryActive/' + k).set(Number(o.ts))));
+    await saveLoad();
     // مؤقت الإلغاء: نضع اسماً لطلب غير موجود، والمرور القادم يشيله
     await db().ref('awaiting/' + id).set(1);
     for (let i = 0; i < 80 && !cancel; i++) { await new Promise(r => setTimeout(r, 1000)); cancel = !await get('awaiting/' + id); }
