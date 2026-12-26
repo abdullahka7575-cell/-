@@ -1000,14 +1000,11 @@
     }
     // وقت التوصيل: أول 3 طلبات جارية بنفس المدة، وكل طلب توصيل زيادة يضيف نصف ساعة، ويرجع ينقص مع كل تسليم
     const ETA_DEFAULT = { min: 60, max: 90, free: 3, step: 30 };
-    function minutesText(m) {
-      const h = Math.floor(m / 60), r = m % 60;
-      if (!h) return `${r} دقيقة`;
-      return (h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h <= 10 ? `${h} ساعات` : `${h} ساعة`) + (r === 30 ? ' ونص' : r === 15 ? ' وربع' : r ? ` و${r} دقيقة` : '');
-    }
+    // 60 تنكتب 1، و90 تنكتب 1:30، وأقل من ساعة بالدقايق
+    function minutesText(m) { return m < 60 ? `${m} دقيقة` : Math.floor(m / 60) + (m % 60 ? ':' + String(m % 60).padStart(2, '0') : ''); }
     function deliveryEtaText(running) {
       const c = { ...ETA_DEFAULT, ...((storeData.settings || {}).deliveryEta || {}) }, extra = Math.max(0, (Number(running) || 0) + 1 - c.free) * c.step;
-      return `من ${minutesText(c.min + extra)} إلى ${minutesText(c.max + extra)}`;
+      return `من ${minutesText(c.min + extra)} إلى ${minutesText(c.max + extra)}${c.max + extra < 60 ? '' : ' ساعة'}`;
     }
     const etaNow = () => deliveryEtaText((storeData.settings || {}).deliveryLoad);
     // العدد يحدّثه الخادم مع كل طلب وكل تسليم
