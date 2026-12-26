@@ -371,7 +371,7 @@
     const FALLBACK_STORE = {
       storeOpen: true, deliveryOpen: true, pickupOpen: true, nextOrderSeq: 1001,
       branch: { name: 'فرع الصفا', address: 'جدة - حي الصفا - شارع الطائفين', mapUrl: 'https://maps.google.com/?q=21.5833,39.2083' },
-      settings: { deliveryDuration: '35 - 45 دقيقة', pickupDuration: '15 - 20 دقيقة', phone: '0563040470' },
+      settings: { pickupDuration: '15 - 20 دقيقة', phone: '0563040470' },
       categories: [
         { id: 'cat-fried', name: 'المقليات', sortOrder: 1 },
         { id: 'cat-waraq-malfoof', name: 'ورق عنب وملفوف', sortOrder: 2 },
@@ -918,7 +918,7 @@
           loadingStore = true;
           try { await loadFullStore(rev); } finally { loadingStore = false; }
         } else refreshScheduledFlags();
-        await checkPanel();
+        await Promise.all([checkPanel(), refreshDeliveryLoad()]);
 
         if (currentUser) {
           const inCloud = await fetchMyOrdersFromFirebase();
@@ -998,13 +998,33 @@
       const [h, m] = String(t).split(':').map(Number);
       return `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'صباحاً' : 'مساءً'}`;
     }
+    // وقت التوصيل: أول 3 طلبات جارية بنفس المدة، وكل طلب توصيل زيادة يضيف نصف ساعة، ويرجع ينقص مع كل تسليم
+    const ETA_DEFAULT = { min: 60, max: 90, free: 3, step: 30 };
+    function minutesText(m) {
+      const h = Math.floor(m / 60), r = m % 60;
+      if (!h) return `${r} دقيقة`;
+      return (h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h <= 10 ? `${h} ساعات` : `${h} ساعة`) + (r === 30 ? ' ونص' : r === 15 ? ' وربع' : r ? ` و${r} دقيقة` : '');
+    }
+    function deliveryEtaText(running) {
+      const c = { ...ETA_DEFAULT, ...((storeData.settings || {}).deliveryEta || {}) }, extra = Math.max(0, (Number(running) || 0) + 1 - c.free) * c.step;
+      return `من ${minutesText(c.min + extra)} إلى ${minutesText(c.max + extra)}`;
+    }
+    const etaNow = () => deliveryEtaText((storeData.settings || {}).deliveryLoad);
+    // العدد يحدّثه الخادم مع كل طلب وكل تسليم
+    async function refreshDeliveryLoad() {
+      const n = await getJson('settings/deliveryLoad').catch(() => undefined);
+      if (n === undefined || !storeData.settings || (Number(n) || 0) === (Number(storeData.settings.deliveryLoad) || 0)) return;
+      storeData.settings.deliveryLoad = Number(n) || 0;
+      renderHeaderAndMode();
+      if (document.getElementById('cartModal').classList.contains('open')) renderCartSummary();
+    }
     function renderHeaderAndMode() {
       const badges = document.getElementById('headerBadges');
       const open = isAcceptingOrders(), s = storeData.settings;
       const row = (on, text) => `<div><span class="dot ${on ? '' : 'off'}"></span><span>${text}</span></div>`;
       badges.innerHTML = open
         ? row(true, '<strong>المطعم مفتوح الآن</strong>')
-          + row(storeData.deliveryOpen, storeData.deliveryOpen ? `التوصيل متاح، ${escapeHtml(s.deliveryDuration || '35 - 45 دقيقة')}` : 'التوصيل متوقف حالياً')
+          + row(storeData.deliveryOpen, storeData.deliveryOpen ? `التوصيل متاح، ${etaNow()}` : 'التوصيل متوقف حالياً')
           + row(storeData.pickupOpen, storeData.pickupOpen ? `الاستلام متاح، ${escapeHtml(s.pickupDuration || '15 - 20 دقيقة')}` : 'الاستلام متوقف حالياً')
         : row(false, '<strong>المطعم مغلق الآن</strong>');
       document.body.classList.toggle('is-closed', !open);
@@ -1353,7 +1373,8 @@
       const where = q.distKm ? q.distKm.toFixed(1) + ' كم' : (typeof window.getDeliveryMapQuote === 'function' ? '' : (getActiveDistrictObj() || {}).name || '');
       document.getElementById('cartSummaryBox').innerHTML = `
         <div class="summary-line"><span>مجموع الأصناف:</span><strong>${q.subTotal} ر.س</strong></div>
-        ${q.isDelivery ? `<div class="summary-line"><span>التوصيل${where ? ` (${escapeHtml(where)})` : ''}:</span><strong>${q.fee} ر.س</strong></div>` : ''}
+        ${q.isDelivery ? `<div class="summary-line"><span>التوصيل${where ? ` (${escapeHtml(where)})` : ''}:</span><strong>${q.fee} ر.س</strong></div>
+        <div class="summary-line"><span>وقت التوصيل المتوقع:</span><strong>${etaNow()}</strong></div>` : ''}
         ${q.discount > 0 ? `<div class="summary-line" style="color:#1a7a43; font-weight:700;"><span>خصم ${escapeHtml(coupon.code)}${couponScope(coupon)}:</span><strong>&lrm;-${q.discount} ر.س</strong></div>` : ''}
         <div class="summary-line" style="border-top:1px dashed var(--border); padding-top:6px; font-size:15px; color:var(--maroon);"><span>الإجمالي النهائي:</span><strong>${q.total} ر.س</strong></div>`;
 
