@@ -649,7 +649,7 @@
 
     // إذا انقطع جهاز الكاشير عن الشبكة لا أحد يستقبل الطلب، فيظهر المطعم مغلقاً حتى يعود
     const PANEL_TIMEOUT = 120000;
-    let panelDown = false, clockSkew = null, clockAt = 0;
+    let panelDown = false, clockSkew = null, clockAt = 0, clockJob = null, clockFailed = false;
     function effectiveFlags(raw, s) {
       let { storeOpen, deliveryOpen, pickupOpen } = raw;
       if (s.storeAutoSchedule) storeOpen = isTimeWithinRange(s.storeOpenTime, s.storeCloseTime);
@@ -658,12 +658,23 @@
       return panelDown ? { storeOpen: false, deliveryOpen: false, pickupOpen: false } : { storeOpen, deliveryOpen, pickupOpen };
     }
     // ساعة جوال العميل قد تكون خاطئة، فنقيس الفرق عن ساعة الخادم
-    async function syncClock() {
-      if (clockSkew !== null && Date.now() - clockAt < 600000) return;
-      try {
-        const r = await NATIVE_FETCH(`logo.png?t=${Date.now()}`, { method: 'HEAD', cache: 'no-store' }), t = Date.parse(r.headers.get('date'));
-        if (t) { clockSkew = t - Date.now(); clockAt = Date.now(); }
-      } catch (e) {}
+    // الخادم يعطينا الوقت بالثانية فقط، فنسأله كم مرة ونقاطع النتائج حتى يطلع فرق الساعة بدقة أجزاء من الثانية
+    async function measureClock(url) {
+      let lo = -Infinity, hi = Infinity;
+      for (let i = 0; i < 9 && hi - lo > 200; i++) {
+        if (i) await new Promise(r => setTimeout(r, 110));
+        const sent = Date.now(), r = await NATIVE_FETCH(`${url}?t=${sent}`, { method: 'HEAD', cache: 'no-store' }), t = Date.parse(r.headers.get('date'));
+        if (!t) return null;
+        lo = Math.max(lo, t - Date.now()); hi = Math.min(hi, t + 1000 - sent);
+      }
+      return lo <= hi ? Math.round((lo + hi) / 2) : null;
+    }
+    function syncClock() {
+      if (clockSkew !== null && Date.now() - clockAt < 600000) return Promise.resolve();
+      return clockJob = clockJob || measureClock('logo.png').catch(() => null).then(v => {
+        if (v !== null) { clockSkew = v; clockAt = Date.now(); }
+        clockFailed = v === null; clockJob = null;
+      });
     }
     async function checkPanel() {
       const s = storeData.settings || {}; let down = false;
@@ -747,12 +758,15 @@
     function paySecondsLeft(until) { return Math.max(0, Math.ceil((until - Date.now() - (clockSkew || 0)) / 1000)); }
     function paintPayClocks() {
       document.querySelectorAll('[data-pay-until]').forEach(el => {
-        const s = paySecondsLeft(Number(el.dataset.payUntil)), box = el.closest('.pay-now');
+        const until = Number(el.dataset.payUntil), box = el.closest('.pay-now');
+        // ما نعرض رقم قبل ما نعرف وقت القبول وساعة الخادم، حتى لا يقفز العداد
+        if (!until || (clockSkew === null && !clockFailed)) { el.textContent = ''; syncClock().then(() => { if (until) paintPayClocks(); }); return; }
+        const s = paySecondsLeft(until);
         el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
         if (box) box.classList.toggle('over', !s);
       });
     }
-    setInterval(paintPayClocks, 1000);
+    setInterval(paintPayClocks, 250);
     const PAY_ERRORS = { PAID: 'وصلنا دفعك، المطعم بيبدأ التجهيز', EXPIRED: 'انتهى وقت الدفع لهذا الطلب', NOT_WAITING: 'هذا الطلب ما عاد ينتظر الدفع', BUSY: 'لحظات، نجهز صفحة الدفع. اضغط مرة ثانية بعد شوي', LOGIN: 'سجّل دخولك من جديد ثم أعد المحاولة', GATEWAY: 'بوابة الدفع ما ردت. أعد المحاولة بعد شوي' };
     // الكاش والشبكة شغالة ما لم توقف من لوحة التحكم (settings/cashPay و settings/cardPay)
     function payWayOn(value) { const s = storeData.settings || {}; return value === 'دفع إلكتروني' ? onlinePayOn() : (value === 'كاش عند الاستلام' ? s.cashPay : s.cardPay) !== false; }
@@ -803,7 +817,9 @@
       let changed = false;
       if (tr.status && tr.status !== o.status && (STATUS_RANK[tr.status] ?? -1) >= (STATUS_RANK[o.status] ?? 0) && STATUS_RANK[o.status] !== 3) { o.status = tr.status; changed = true; }
       if (tr.paid === true && o.payment && o.payment.status === 'UNPAID') { o.payment = { ...o.payment, status: 'CAPTURED' }; changed = true; }
-      ['payAskedAt', 'rejectReason'].forEach(k => { if (tr[k] && tr[k] !== o[k]) { o[k] = tr[k]; changed = true; } });
+      if (tr.rejectReason && tr.rejectReason !== o.rejectReason) { o.rejectReason = tr.rejectReason; changed = true; }
+      // وقت القبول المعتمد هو المسجل في الطلب نفسه، والتتبع يعوضه فقط إذا ما وصل
+      if (Number(tr.payAskedAt) && !Number(o.payAskedAt)) { o.payAskedAt = Number(tr.payAskedAt); changed = true; }
       if (tr.assignedDriverName && tr.assignedDriverName !== o.assignedDriverName) { o.assignedDriverName = tr.assignedDriverName; changed = true; }
       return changed;
     }
@@ -1987,7 +2003,7 @@
       if (norm(o.status) !== 'AWAITING') return '';
       if (isPaidOrder(o)) return '<div class="pay-now done"><strong>وصلنا الدفع، شكراً لك</strong><span>المطعم بيبدأ تجهيز طلبك الحين.</span></div>';
       if (o.switchCash) return '<div class="pay-now done"><strong>الدفع كاش عند الاستلام</strong><span>المطعم بيبدأ تجهيز طلبك الحين.</span></div>';
-      var id = escapeHtml(o.id), until = (Number(o.payAskedAt) || Date.now()) + PAY_WINDOW;
+      var id = escapeHtml(o.id), until = Number(o.payAskedAt) ? Number(o.payAskedAt) + PAY_WINDOW : '';
       if (backFrom === String(o.id)) return '<div class="pay-now done"><strong>نتأكد من وصول الدفع</strong><span>لحظات ويتحدث طلبك هنا لحاله. لا تدفع مرة ثانية.</span></div>';
       return '<div class="pay-now"><div class="pay-top"><strong>المطعم قبل طلبك، كمّل الدفع</strong><b dir="ltr" data-pay-until="' + until + '"></b></div><span class="pay-hint">إذا انتهى الوقت بدون دفع، يتلغى الطلب.</span><span class="pay-over">انتهى وقت الدفع، والطلب بيتلغى.</span><button type="button" class="btn-primary" onclick="event.stopPropagation(); startOnlinePayment(\'' + id + '\')">ادفع الآن، ' + Number(o.total || 0) + ' ر.س</button>' + (payWayOn('كاش عند الاستلام') ? '<button type="button" class="btn-secondary" onclick="event.stopPropagation(); switchToCash(\'' + id + '\')">أبي أدفع كاش عند الاستلام</button>' : '') + '</div>';
     }
