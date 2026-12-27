@@ -1510,6 +1510,7 @@
           district: districtName, mapLink, houseDetails, phone: custPhone,
           deliveryCoords: coords, distanceKm: pricing.distKm || 0,
           itemsSummary: itemsLines, kitchen: buildKitchenText(cart),
+          linePrices: cart.map(c => c.qty * c.unitPrice), // سعر كل سطر في itemsSummary بنفس الترتيب
           total, subtotal: subTotal, deliveryFee,
           ...(discount > 0 ? { discount, coupon: { code: coupon.code, type: coupon.type, value: Number(coupon.value), target: coupon.target } } : {}),
           // كل الطلبات غير مدفوعة حتى تُربط بوابة الدفع وتؤكد هي التحصيل
