@@ -81,6 +81,7 @@ async function driverDay(uid, day) {
   return Object.entries(all).filter(([, o]) => ['DONE', 'DELIVERED', 'COMPLETED', 'COMPLETE'].includes(clean(o.status).toUpperCase())).map(([id, o]) => {
     const p = o.payment && typeof o.payment === 'object' ? o.payment : {}, text = clean(o.customer);
     return { id, displayId: clean(o.displayId || id), ts: Number(o.ts) || 0, createdAt: clean(o.createdAt), total: Number(o.total) || 0,
+      subtotal: Number(o.subtotal) || 0, deliveryFee: Number(o.deliveryFee) || 0, discount: Number(o.discount) || 0, linePrices: Object.values(o.linePrices || {}).slice(0, 100).map(Number),
       name: clean(text.split(/[(|]/)[0].replace(/[+\d]{7,}/g, '')).slice(0, 60), items: clean(o.itemsSummary || o.kitchen).slice(0, 1500),
       payment: { method: clean(p.method || (typeof o.payment === 'string' ? o.payment : (text.match(/الدفع:\s*([^|)]+)/) || [])[1])), status: clean(p.status), provider: clean(p.provider) } };
   }).sort((a, b) => b.ts - a.ts);
