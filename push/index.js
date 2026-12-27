@@ -50,6 +50,11 @@ exports.push = async (req, res) => {
   }
   const token = clean(req.get('authorization')).replace(/^Bearer /, ''); let user;
   try { user = await admin.auth().verifyIdToken(token); } catch (e) { return fail(401, 'LOGIN'); }
+  if (body.action === 'history') {
+    if (!okKey(user.uid) || !/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(body.day)) return fail(400, 'BAD');
+    try { return await isDriver(user.uid) ? res.json({ day: body.day, orders: await driverDay(user.uid, body.day) }) : fail(403, 'ROLE'); }
+    catch (e) { console.error('history', e.message); return fail(500, 'SERVER'); }
+  }
   const role = body.role, sub = readSub(body.sub);
   if (!['customer', 'driver', 'shop'].includes(role) || !sub || !okKey(user.uid)) return fail(400, 'BAD');
   try {
@@ -65,6 +70,21 @@ exports.push = async (req, res) => {
     return res.json({ ok: true });
   } catch (e) { console.error('register', e.message); return fail(500, 'SERVER'); }
 };
+// ---------- سجل المندوب: طلباته المسلّمة في يوم واحد، بدون جوال العميل وموقعه ----------
+// اليوم بتوقيت السعودية، نفس حساب لوحة التحكم
+const workDay = ts => new Date(Number(ts) + 3 * 3600000).toISOString().slice(0, 10);
+async function driverDay(uid, day) {
+  // الأرشيف بدون فهرس، فنقرأ اليوم كامل ونصفّي هنا
+  const [arch, live] = await Promise.all([get('archive/' + day), db().ref('orders').orderByChild('driverUid').equalTo(uid).get()]);
+  const old = Object.fromEntries(Object.entries(arch || {}).filter(([, o]) => o && o.driverUid === uid)), now = live.val() || {};
+  const all = { ...Object.fromEntries(Object.entries(now).filter(([, o]) => Number(o.ts) && workDay(o.ts) === day)), ...old };
+  return Object.entries(all).filter(([, o]) => ['DONE', 'DELIVERED', 'COMPLETED', 'COMPLETE'].includes(clean(o.status).toUpperCase())).map(([id, o]) => {
+    const p = o.payment && typeof o.payment === 'object' ? o.payment : {}, text = clean(o.customer);
+    return { id, displayId: clean(o.displayId || id), ts: Number(o.ts) || 0, createdAt: clean(o.createdAt), total: Number(o.total) || 0,
+      name: clean(text.split(/[(|]/)[0].replace(/[+\d]{7,}/g, '')).slice(0, 60), items: clean(o.itemsSummary || o.kitchen).slice(0, 1500),
+      payment: { method: clean(p.method || (typeof o.payment === 'string' ? o.payment : (text.match(/الدفع:\s*([^|)]+)/) || [])[1])), status: clean(p.status), provider: clean(p.provider) } };
+  }).sort((a, b) => b.ts - a.ts);
+}
 const HELLO = { customer: 'بنبلغك هنا أول ما يتحدث طلبك.', driver: 'أي طلب يُسند لك بيوصلك هنا.', shop: 'أي طلب جديد بيوصلك هنا.' };
 
 // ---------- وش نرسل ولمين ----------
