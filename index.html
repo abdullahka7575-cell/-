@@ -126,6 +126,7 @@
     .block-title { font:700 16px/1.5 var(--head); margin:20px 0 10px; }
     .pay { display:flex; align-items:center; gap:12px; min-height:52px; border-bottom:1px solid var(--border); cursor:pointer; font-weight:500; } .pay.off { color:#9b8a88; cursor:not-allowed; }
     .coupon { display:flex; gap:8px; align-items:center; } .coupon[hidden],.coupon-msg[hidden] { display:none; } .coupon input { flex:1; min-width:0; margin:0; } .coupon button { flex:none; min-height:48px; padding:0 20px; } .coupon.on { justify-content:space-between; background:#e2f3e8; color:#14613a; border-radius:14px; padding:8px 14px; font-weight:500; } .coupon.on button { min-height:44px; } .coupon-msg { color:#a32020; font-size:14px; font-weight:500; margin-top:8px; }
+    .rate-card { background:#fdf6e8; border-radius:16px; padding:14px; } .rate-head { display:flex; justify-content:space-between; align-items:center; gap:8px; } .rate-stars { display:flex; justify-content:center; gap:4px; margin-top:6px; } .rate-stars button { width:52px; height:52px; padding:0; border:0; background:none; color:#d9c9ae; font-size:38px; line-height:1; cursor:pointer; } .rate-stars button.on { color:#d99a1c; }
     .push-ask { display:block; width:100%; margin:10px 0 14px; padding:14px 16px; border:0; border-radius:18px; background:var(--maroon); color:#fff; text-align:start; font:700 15px/1.6 var(--head); cursor:pointer; } .push-ask small { display:block; font:400 13px/1.6 inherit; font-family:inherit; opacity:.85; } .push-ask[hidden] { display:none; }
     .pay-now { background:#fff7e3; border:2px solid var(--gold-bright); border-radius:18px; padding:16px; margin:10px 0 14px; display:grid; gap:10px; } .pay-now strong { font:700 16px/1.5 var(--head); color:var(--maroon); } .pay-now span { font-size:14px; color:var(--muted); } .pay-now button { min-height:50px; font-size:16px; } .pay-top { display:flex; justify-content:space-between; align-items:center; gap:10px; } .pay-top b { font:700 24px/1.2 var(--head); font-variant-numeric:tabular-nums; } .pay-now .pay-over { display:none; color:#a32020; font-weight:700; } .pay-now.over button,.pay-now.over .pay-hint { display:none; } .pay-now.over .pay-over { display:block; } .pay-now.done { background:#e2f3e8; border-color:#1a7a43; } .pay-now.done strong { color:#14613a; }
     .summary-box { background:var(--surface-soft); border-radius:14px; padding:14px; margin:16px 0 12px; font-size:14px; } .summary-line { display:flex; justify-content:space-between; margin-bottom:6px; } .summary-line:last-child { margin:0; }
@@ -1684,7 +1685,7 @@
       if (!matchingOrders.length) { box.innerHTML = `<div style="color:var(--muted); text-align:center; padding:18px; background:var(--surface-soft); border-radius:10px;">لا توجد طلبات مسجلة للرقم ${escapeHtml(loggedPhone)} حتى الآن.</div>`; return; }
       box.innerHTML = matchingOrders.map(ord => {
         const payTxt = getPaymentBadgeText(ord);
-        const labelId = ord.displayId || ord.id;
+        const labelId = ord.displayId || ord.id, rate = window.rateLine ? window.rateLine(ord) : '';
         return `
         <div class="history-card">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
@@ -1697,7 +1698,7 @@
           <div style="font-size:12px; color:var(--muted); margin-bottom:8px;">${ord.type === 'DELIVERY' ? `توصيل (${escapeHtml(ord.district || '')})` : 'استلام من الفرع'} • ${escapeHtml(ord.createdAt || '')}${payTxt ? ` • ${escapeHtml(payTxt)}` : ''}</div>
           <div style="font-size:13px; white-space:pre-line; background:#ffffff; border:1px solid var(--border); padding:10px; border-radius:8px; margin-bottom:8px;">${escapeHtml(ord.itemsSummary)}</div>
           ${Number(ord.discount) > 0 ? `<div style="display:flex; justify-content:space-between; font-size:14px; color:#1a7a43;"><span>الخصم${ord.coupon ? ` (${escapeHtml(ord.coupon.code)})` : ''}:</span><span>&lrm;-${Number(ord.discount)} ر.س</span></div>` : ''}
-          <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:14px;"><span>الإجمالي:</span><span style="color:var(--maroon);">${Number(ord.total)} ر.س</span></div>
+          <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:14px;"><span>الإجمالي:</span><span style="color:var(--maroon);">${Number(ord.total)} ر.س</span></div>${rate}
         </div>`;
       }).join('');
     }
@@ -2126,7 +2127,7 @@
       var list = all.filter(function (o) { return norm(o.status) !== 'DONE' && (Date.now() - orderSortVal(o)) < 86400000 && !badOver(o); }).slice(0, 2);
       watchLive(all);
       var ask = list.find(function (o) { return norm(o.status) === 'AWAITING' && !isPaidOrder(o) && !o.switchCash && !askedIds[o.id]; });
-      box.innerHTML = list.map(cardHtml).join(''); paintPayClocks(); if (window.pushPaint) window.pushPaint(list.length > 0);
+      box.innerHTML = list.map(cardHtml).join('') + rateCard(all); paintPayClocks(); if (window.pushPaint) window.pushPaint(list.length > 0);
       if (ask) { askedIds[ask.id] = 1; syncClock().then(paintPayClocks); if (navigator.vibrate) try { navigator.vibrate([200, 100, 200]); } catch (e) {} if (!document.querySelector('.modal-backdrop.open') || String(activeId) === String(ask.id)) window.openTrackModal(ask.id); }
       if (activeId && document.getElementById('trackModal').classList.contains('open')) paintModal();
     };
@@ -2145,6 +2146,7 @@
         '<div style="background:var(--surface-soft);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:14px;">' + tl + '</div>' +
         (o.type !== 'PICKUP' && o.assignedDriverName ? '<div class="summary-box">المندوب: <strong>' + escapeHtml(o.assignedDriverName) + '</strong></div>' : '') +
         '<div class="summary-box" style="white-space:pre-line;">' + escapeHtml(o.itemsSummary || '') + '</div>' +
+        rateBox(o) +
         '<div class="summary-box">' + (Number(o.discount) > 0 ? '<div class="summary-line" style="color:#1a7a43;"><span>الخصم</span><strong>&lrm;-' + Number(o.discount) + ' ر.س</strong></div>' : '') + '<div class="summary-line"><span>الإجمالي</span><strong>' + Number(o.total || 0) + ' ر.س</strong></div></div>';
       paintPayClocks();
     }
@@ -2195,6 +2197,50 @@
       var targetId = createdId || (mine()[0] && mine()[0].id);
       if (targetId) openTrackModal(targetId);
     };
+    // تقييم الطلب بعد التسليم، ولا يظهر إلا بعد ما يجهز السيرفر
+    var RATE_KEY = 'ALREWAQ_RATED', PUSH_API = 'https://asia-southeast1-alrewaq-alennaby.cloudfunctions.net/push', rateSeen = {}, rating = null, rateBusy = false;
+    var RATE_WORDS = ['', 'سيئ', 'مو مرة', 'عادي', 'حلو', 'ممتاز'];
+    try { rateSeen = JSON.parse(localStorage.getItem(RATE_KEY) || '{}') || {}; } catch (e) {}
+    function markRate(id, v) { rateSeen[id] = v; var ks = Object.keys(rateSeen); if (ks.length > 60) delete rateSeen[ks[0]]; try { localStorage.setItem(RATE_KEY, JSON.stringify(rateSeen)); } catch (e) {} }
+    function starsOf(o) { return Number(o.rating) || Math.max(0, Number(rateSeen[o.id]) || 0); }
+    function canRate(o) { return (storeData.settings || {}).rateOn === true && norm(o.status) === 'DONE' && !o.isDemo && !starsOf(o) && rateSeen[o.id] !== -2 && Number(o.ts) > 0 && Date.now() - Number(o.ts) < 6.9 * 86400000; }
+    function starRow(id, n) { return '<div class="rate-stars" dir="rtl" role="group" aria-label="التقييم">' + [1, 2, 3, 4, 5].map(function (i) { return '<button type="button" class="' + (i <= n ? 'on' : '') + '" aria-label="' + i + ' من 5" aria-pressed="' + (i === n) + '" onclick="event.stopPropagation(); openRate(\'' + escapeHtml(id) + '\',' + i + ')">★</button>'; }).join('') + '</div>'; }
+    function rateBox(o) {
+      var n = starsOf(o); if (n) return '<div class="summary-box">تقييمك: <strong style="color:#a86f00;">' + '★'.repeat(n) + '</strong> شكراً لك</div>';
+      return canRate(o) ? '<div class="rate-card" style="margin-bottom:14px;"><strong>كيف كان طلبك؟</strong>' + starRow(o.id, 0) + '</div>' : '';
+    }
+    function rateCard(all) {
+      var o = all.find(function (x) { return canRate(x) && rateSeen[x.id] !== -1 && Date.now() - Number(x.ts) < 172800000; }); if (!o) return '';
+      return '<div class="rate-card"><div class="rate-head"><strong>كيف كان طلبك #' + escapeHtml(o.displayId || o.id) + '؟</strong><button type="button" class="track-x" aria-label="إخفاء" onclick="hideRate(\'' + escapeHtml(o.id) + '\')">✕</button></div>' + starRow(o.id, 0) + '</div>';
+    }
+    window.rateLine = function (o) { var h = rateBox(o); return h && '<div style="margin-top:10px;">' + h + '</div>'; };
+    window.hideRate = function (id) { markRate(id, -1); renderTracker(); };
+    window.openRate = function (id, n) {
+      var o = mine().find(function (x) { return String(x.id) === String(id); }); if (!o) return;
+      if (!rating || rating.id !== String(id)) { rateNote.value = ''; }
+      rating = { id: String(id), stars: n };
+      rateTitle.textContent = 'طلب #' + (o.displayId || o.id); rateStars.innerHTML = starRow(id, n); rateWord.textContent = RATE_WORDS[n]; rateNote.placeholder = n <= 3 ? 'وش اللي ما عجبك؟ عشان نصلحه' : 'تبي تضيف شي؟ (اختياري)';
+      closeModal('trackModal'); closeModal('phoneHistoryModal'); rateModal.classList.add('open');
+    };
+    window.sendRate = async function () {
+      if (rateBusy || !rating || !currentUser) return;
+      var r = rating; rateBusy = rateSend.disabled = true;
+      try {
+        var token = await currentUser.getIdToken(), ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, 20000), res;
+        try { res = await NATIVE_FETCH(PUSH_API, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ action: 'rate', order: r.id, stars: r.stars, note: rateNote.value.trim() }) }); } finally { clearTimeout(timer); }
+        var err = res.ok ? '' : (await res.json().catch(function () { return {}; })).error;
+        if (res.ok) { markRate(r.id, r.stars); showToast('وصلنا تقييمك، شكراً لك'); }
+        else if (err === 'DONE_BEFORE') { markRate(r.id, -2); showToast('قيّمت هذا الطلب من قبل، شكراً لك'); }
+        else if (err === 'LATE' || err === 'NOT_ALLOWED') { markRate(r.id, -2); showToast('ما عاد يمكن تقييم هذا الطلب'); }
+        else throw new Error(err || 'NET');
+        rating = null; rateNote.value = ''; closeModal('rateModal'); renderTracker();
+      } catch (e) { showToast('ما انرسل التقييم، تأكد من النت وجرب مرة ثانية'); }
+      finally { rateBusy = rateSend.disabled = false; }
+    };
+    var rm = document.createElement('div'); rm.id = 'rateModal'; rm.className = 'modal-backdrop'; rm.onclick = function (e) { backdropClose(e, 'rateModal'); };
+    rm.innerHTML = '<div class="modal-box"><div class="modal-header"><h3 id="rateTitle" style="margin:0;"></h3><button type="button" class="btn-secondary" aria-label="إغلاق" onclick="closeModal(\'rateModal\')">✕</button></div><div style="text-align:center;"><strong style="font-size:18px;">كيف كان طلبك؟</strong><div id="rateStars"></div><div id="rateWord" style="font-weight:bold;color:var(--maroon);min-height:26px;"></div></div><textarea id="rateNote" rows="3" maxlength="300" aria-label="ملاحظتك" style="width:100%;margin:10px 0 14px;font-size:16px;"></textarea><button id="rateSend" type="button" class="btn-primary" style="width:100%;" onclick="sendRate()">أرسل التقييم</button></div>';
+    document.body.appendChild(rm);
+    var rateNote = rm.querySelector('#rateNote'), rateTitle = rm.querySelector('#rateTitle'), rateStars = rm.querySelector('#rateStars'), rateWord = rm.querySelector('#rateWord'), rateSend = rm.querySelector('#rateSend'), rateModal = rm;
     var box = document.createElement('div'); box.id = 'trackBox';
     var ms = document.querySelector('.order-panel'); if (ms) { ms.after(box); box.insertAdjacentHTML('afterend', '<button type="button" class="push-ask" hidden></button>'); }
     var m = document.createElement('div'); m.id = 'trackModal'; m.className = 'modal-backdrop';
