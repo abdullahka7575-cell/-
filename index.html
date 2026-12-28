@@ -129,6 +129,7 @@
     .block-title { font:700 16px/1.5 var(--head); margin:20px 0 10px; }
     .pay { display:flex; align-items:center; gap:12px; min-height:52px; border-bottom:1px solid var(--border); cursor:pointer; font-weight:500; } .pay.off { color:#9b8a88; cursor:not-allowed; }
     .coupon { display:flex; gap:8px; align-items:center; } .coupon[hidden],.coupon-msg[hidden] { display:none; } .coupon input { flex:1; min-width:0; margin:0; } .coupon button { flex:none; min-height:48px; padding:0 20px; } .coupon.on { justify-content:space-between; background:#e2f3e8; color:#14613a; border-radius:14px; padding:8px 14px; font-weight:500; } .coupon.on button { min-height:44px; } .coupon-msg { color:#a32020; font-size:14px; font-weight:500; margin-top:8px; }
+    .terms-row { margin-bottom:12px; } #authModal .terms-row label { display:flex; align-items:flex-start; gap:12px; margin:0; padding:12px; border:1px solid var(--border); border-radius:14px; font-size:14px; font-weight:400; line-height:1.7; cursor:pointer; } #authModal .terms-row input { flex:none; width:24px; height:24px; min-height:0; margin:0; padding:0; accent-color:var(--maroon); } .terms-row a { color:var(--maroon); font-weight:700; }
     .rate-card { background:#fdf6e8; border-radius:16px; padding:14px; } .rate-head { display:flex; justify-content:space-between; align-items:center; gap:8px; } .rate-stars { display:flex; justify-content:center; gap:4px; margin-top:6px; } .rate-stars button { width:52px; height:52px; padding:0; border:0; background:none; color:#d9c9ae; font-size:38px; line-height:1; cursor:pointer; } .rate-stars button.on { color:#d99a1c; }
     .push-ask { display:block; width:100%; margin:10px 0 14px; padding:14px 16px; border:0; border-radius:18px; background:var(--maroon); color:#fff; text-align:start; font:700 15px/1.6 var(--head); cursor:pointer; } .push-ask small { display:block; font:400 13px/1.6 inherit; font-family:inherit; opacity:.85; } .push-ask[hidden] { display:none; }
     .pay-now { background:#fff7e3; border:2px solid var(--gold-bright); border-radius:18px; padding:16px; margin:10px 0 14px; display:grid; gap:10px; } .pay-now strong { font:700 16px/1.5 var(--head); color:var(--maroon); } .pay-now span { font-size:14px; color:var(--muted); } .pay-now button { min-height:50px; font-size:16px; } .pay-top { display:flex; justify-content:space-between; align-items:center; gap:10px; } .pay-top b { font:700 24px/1.2 var(--head); font-variant-numeric:tabular-nums; } .pay-now .pay-over { display:none; color:#a32020; font-weight:700; } .pay-now.over button,.pay-now.over .pay-hint { display:none; } .pay-now.over .pay-over { display:block; } .pay-now.done { background:#e2f3e8; border-color:#1a7a43; } .pay-now.done strong { color:#14613a; }
@@ -1740,6 +1741,7 @@
       authStep = step;
       const reg = authMode === 'register', show = (id, on) => { document.getElementById(id).style.display = on ? 'block' : 'none'; };
       show('authNameRow', step === 'name' || (step === 'phone' && reg));
+      show('authTermsRow', step === 'name' || (step === 'phone' && reg));
       show('authPhoneRow', step === 'phone'); show('authCodeRow', step === 'code'); show('authSwitchBtn', step !== 'code');
       const oldName = step === 'name' && fbAuth.currentUser && fbAuth.currentUser.displayName || '';
       if (oldName && !document.getElementById('authName').value) document.getElementById('authName').value = oldName;
@@ -1801,6 +1803,7 @@
     function openAuthModal(mode) {
       const pre = document.getElementById('loginPhoneInput').value || document.getElementById('quickPhone').value || document.getElementById('checkoutCustomerPhone').value || loggedPhone || '';
       if (pre) document.getElementById('authPhone').value = pre;
+      document.getElementById('authTerms').checked = false;
       setAuthMode(mode || 'login');
       if (fbAuth && fbAuth.currentUser && !hasFullName(fbAuth.currentUser)) setAuthStep('name');
       document.getElementById('authModal').classList.add('open');
@@ -1813,10 +1816,12 @@
       if (!fbAuth) return showAuthError('تعذر تحميل خدمة الدخول، حدّث الصفحة');
       btn.disabled = true;
       try {
+        const mustAgree = !document.getElementById('authTerms').checked && (authStep === 'name' || (authStep === 'phone' && authMode === 'register'));
         if (authStep === 'phone') {
           const e164 = toE164(document.getElementById('authPhone').value);
           if (authMode === 'register' && !name) return showAuthError('اكتب اسمك الأول والثاني');
           if (!e164) return showAuthError('أدخل رقم جوال سعودي صحيح (مثال: 05xxxxxxxx)');
+          if (mustAgree) return showAuthError('لازم توافق على الشروط والسياسات عشان تنشئ حساب');
           // رمز أُرسل للرقم نفسه قبل أقل من دقيقة: لا نرسل رسالة ثانية
           if (!(smsConfirm && smsPhone === e164 && resendAt > Date.now())) await sendSmsCode(e164);
           document.getElementById('authCode').value = '';
@@ -1833,6 +1838,7 @@
           }
         } else {
           if (!name) return showAuthError('اكتب اسمك الأول والثاني');
+          if (mustAgree) return showAuthError('لازم توافق على الشروط والسياسات عشان تنشئ حساب');
           await fbAuth.currentUser.updateProfile({ displayName: name });
         }
         acceptUser(fbAuth.currentUser);
@@ -1869,6 +1875,7 @@
         + '<div id="authPhoneRow" style="margin-bottom:12px;"><label for="authPhone">رقم الجوال</label><input id="authPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="05xxxxxxxx" /><small style="display:block;margin-top:6px;color:var(--muted);">تصلك رسالة نصية فيها رمز الدخول. محمي بواسطة reCAPTCHA وتنطبق عليه <a href="https://policies.google.com/privacy" target="_blank" rel="noopener" style="color:inherit;">خصوصية</a> و<a href="https://policies.google.com/terms" target="_blank" rel="noopener" style="color:inherit;">شروط</a> Google.</small></div>'
         + '<div id="authCodeRow" style="display:none;margin-bottom:12px;"><p id="authCodeHint" style="margin:0 0 10px;font-size:13px;color:var(--muted);"></p><label for="authCode">رمز التحقق</label><input id="authCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" style="text-align:center;font-size:22px;letter-spacing:8px;" />'
         + '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:10px;"><button type="button" class="btn-secondary" id="authResendBtn" onclick="resendSmsCode()">إعادة إرسال الرمز</button><button type="button" class="btn-secondary" onclick="setAuthStep(\'phone\')">تغيير الرقم</button></div></div>'
+        + '<div id="authTermsRow" class="terms-row" style="display:none;"><label for="authTerms"><input id="authTerms" type="checkbox" onchange="this.checked && showAuthError(\'\')" /><span>اطلعت على <a href="policies.html#terms" target="_blank" rel="noopener">الشروط والأحكام</a> و<a href="policies.html#refund" target="_blank" rel="noopener">سياسة الإلغاء والاسترجاع</a> و<a href="policies.html#privacy" target="_blank" rel="noopener">الخصوصية</a>، وأوافق عليها.</span></label></div>'
         + '<div id="authError" role="alert" style="display:none;color:#b3261e;font-size:13px;font-weight:bold;margin-bottom:10px;"></div>'
         + '<button type="submit" class="btn-primary" id="authSubmitBtn" style="width:100%;">أرسل رمز التحقق</button>'
         + '<button type="button" class="btn-secondary" id="authSwitchBtn" style="width:100%;margin-top:8px;" onclick="switchAuth()"></button><div id="authRecaptcha"></div></form></div>';
