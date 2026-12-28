@@ -55,6 +55,10 @@ exports.push = async (req, res) => {
     try { return await isDriver(user.uid) ? res.json({ day: body.day, orders: await driverDay(user.uid, body.day) }) : fail(403, 'ROLE'); }
     catch (e) { console.error('history', e.message); return fail(500, 'SERVER'); }
   }
+  if (body.action === 'rate') {
+    try { const r = await saveRating(user.uid, body); return r === 'OK' ? res.json({ ok: true }) : fail(r === 'BAD' ? 400 : 409, r); }
+    catch (e) { console.error('rate', e.message); return fail(500, 'SERVER'); }
+  }
   const role = body.role, sub = readSub(body.sub);
   if (!['customer', 'driver', 'shop'].includes(role) || !sub || !okKey(user.uid)) return fail(400, 'BAD');
   try {
@@ -86,6 +90,26 @@ async function driverDay(uid, day) {
       payment: { method: clean(p.method || (typeof o.payment === 'string' ? o.payment : (text.match(/الدفع:\s*([^|)]+)/) || [])[1])), status: clean(p.status), provider: clean(p.provider) } };
   }).sort((a, b) => b.ts - a.ts);
 }
+// ---------- تقييم العميل لطلبه: مرة وحدة، وبعد التسليم فقط ----------
+const RATE_DAYS = 7 * 86400000;
+async function saveRating(uid, b) {
+  const id = clean(b.order), stars = b.stars, note = (typeof b.note === 'string' ? b.note : '').replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ').trim().slice(0, 300);
+  if (!okKey(id) || ![1, 2, 3, 4, 5].includes(stars)) return 'BAD';
+  let o = await get('orders/' + id);
+  if (!o) { const day = await get(`orderTracking/${id}/archivedDay`); if (/^20\d\d-\d\d-\d\d$/.test(day)) o = await get(`archive/${day}/${id}`); }
+  if (!o || o.uid !== uid || o.isDemo || !['DONE', 'DELIVERED', 'COMPLETED', 'COMPLETE'].includes(clean(o.status).toUpperCase())) return 'NOT_ALLOWED';
+  if (!(Date.now() - Number(o.ts) < RATE_DAYS)) return 'LATE';
+  const p = clean(o.phone), row = { orderId: id, displayId: clean(o.displayId || id), stars, note, at: Date.now(), name: clean(clean(o.customer).split(/[(|]/)[0]).slice(0, 60), type: o.type === 'PICKUP' ? 'PICKUP' : 'DELIVERY', driver: clean(o.assignedDriverName).slice(0, 60), phone: p.slice(0, 20) };
+  const t = await db().ref(`ratings/${workDay(o.ts)}/${id}`).transaction(c => (c ? undefined : row));
+  if (!t.committed) return 'DONE_BEFORE';
+  // علامة على الطلب عشان ما نسأل العميل من جهاز ثاني، وما ترجّع طلب انتقل للأرشيف
+  await db().ref('orders/' + id).transaction(c => (c === null ? null : { ...c, rating: stars })).catch(e => console.error('rate mark', e.message));
+  if (stars <= 3) {
+    const msg = { title: `تقييم ${stars} من 5 للطلب #${row.displayId}`, body: note.slice(0, 120) || 'العميل ما كتب ملاحظة.', tag: 'rate-' + id };
+    await Promise.all(Object.keys(await get('pushSubs/shop') || {}).map(u => sendTo('pushSubs/shop/' + u, msg, 86400))).catch(e => console.error('rate push', e.message));
+  }
+  return 'OK';
+}
 const HELLO = { customer: 'بنبلغك هنا أول ما يتحدث طلبك.', driver: 'أي طلب يُسند لك بيوصلك هنا.', shop: 'أي طلب جديد بيوصلك هنا.' };
 
 // ---------- وش نرسل ولمين ----------
@@ -104,7 +128,7 @@ function notesFor(id, o) {
   if (st === 'PREPARING') cust(paid ? 'وصل دفعك، بدأنا نجهز طلبك' : 'قبلنا طلبك وبدأنا نجهزه', `طلب ${no}`);
   if (st === 'READY' && pickup) cust('طلبك جاهز', `طلب ${no}: تفضل استلمه من الفرع.`);
   if (st === 'OUT') cust('طلبك في الطريق', `طلب ${no} مع المندوب.`);
-  if (st === 'DONE') cust('تم تسليم طلبك، بالعافية', `طلب ${no}`);
+  if (st === 'DONE') cust('تم تسليم طلبك، بالعافية', `طلب ${no}: كيف كان؟ اضغط وقيّمه.`);
   if (refunded) cust('رجعنا لك المبلغ', `طلب ${no}: ممكن ياخذ وقت لين يظهر في حسابك.`, 86400, 'REFUNDED');
   else if (byShop) cust('المطعم ألغى طلبك', paid ? `طلب ${no}: بيرجع لك المبلغ كامل.` : `طلب ${no}: إذا عندك سؤال تواصل معنا.`, 86400);
   else if (st === 'REJECTED' && !paid) cust(late ? 'تلغى طلبك لعدم الدفع' : 'نعتذر، ما قدرنا نقبل طلبك', late ? `طلب ${no}: تقدر تعيده من «طلباتي».` : `طلب ${no}`);
@@ -187,7 +211,7 @@ async function selfTest(res) {
   try {
     await db().ref('orders/' + id).set({ id, status: 'DONE', pushTest: true, ts: Date.now() });
     for (let i = 0; i < 40 && !ok; i++) { await new Promise(r => setTimeout(r, 1000)); ok = Boolean(await get('pushCheck/' + id)); }
-    if (ok) await db().ref('settings/pushKey').set(VAPID.publicKey);
+    if (ok) await db().ref('settings').update({ pushKey: VAPID.publicKey, rateOn: true });
     // الطلبات الجارية وقت التركيب تدخل في العد
     await Promise.all(Object.entries(await get('orders') || {}).filter(([k, o]) => okKey(k) && running(o)).map(([k, o]) => db().ref('deliveryActive/' + k).set(Number(o.ts))));
     await saveLoad();
