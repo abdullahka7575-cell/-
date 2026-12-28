@@ -1111,7 +1111,7 @@
         <span class="price">${item.priceLabel ? `<small>${escapeHtml(item.priceLabel)}</small>` : from ? '<small>من</small>' : ''}${Number(item.price)} ر.س${item.calories ? `<small>${Number(item.calories)} سعرة</small>` : ''}</span></span></button>`;
     }
     // ---------- بانر العروض: يُدار من لوحة التحكم (settings/offers)، ويظهر ويختفي حسب تاريخه ----------
-    const offerImgs = {}; let offerAt = 0, offerTouched = false;
+    const offerImgs = {}; let offerAt = 0, offerMoved = 0;
     function liveOffers() {
       const now = Date.now();
       return Object.entries((storeData.settings || {}).offers || {}).map(([id, o]) => ({ ...o, id }))
@@ -1134,10 +1134,10 @@
       }).join('')}</div>${list.length > 1 ? `<div class="offer-dots">${list.map((o, i) => `<button type="button" data-dot="${i}" aria-label="العرض ${i + 1}"><i></i></button>`).join('')}</div>` : ''}`;
       if (box._html === html) return;
       const keep = box._ids === list.map(o => o.id).join() ? offerAt : 0; box._ids = list.map(o => o.id).join();
-      box._html = html; box.innerHTML = html; offerAt = 0; markOfferDot(); if (keep) goOffer(keep, 'instant');
+      offerMoved = Date.now(); box._html = html; box.innerHTML = html; offerAt = 0; markOfferDot(); if (keep) goOffer(keep, 'instant');
       const row = box.querySelector('.offers'); if (row) row.addEventListener('scroll', () => {
         const mid = row.getBoundingClientRect().left + row.clientWidth / 2, d = [...row.children].map(c => { const r = c.getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - mid); });
-        const atEnd = Math.abs(row.scrollLeft) + row.clientWidth >= row.scrollWidth - 4; offerAt = atEnd ? row.children.length - 1 : Math.abs(row.scrollLeft) < 4 ? 0 : d.indexOf(Math.min(...d)); markOfferDot();
+        const atEnd = Math.abs(row.scrollLeft) + row.clientWidth >= row.scrollWidth - 4; offerMoved = Date.now(); offerAt = atEnd ? row.children.length - 1 : Math.abs(row.scrollLeft) < 4 ? 0 : d.indexOf(Math.min(...d)); markOfferDot();
       }, { passive: true });
     }
     function markOfferDot() { document.querySelectorAll('.offer-dots button').forEach((b, i) => b.classList.toggle('on', i === offerAt)); }
@@ -1161,14 +1161,14 @@
     }
     document.getElementById('offersBox').addEventListener('click', e => {
       const dot = e.target.closest('[data-dot]'), b = e.target.closest('[data-offer]');
-      if (dot) { offerTouched = true; goOffer(Number(dot.dataset.dot)); } else if (b) useOffer(b.dataset.offer);
+      if (dot) { offerMoved = Date.now(); goOffer(Number(dot.dataset.dot)); } else if (b) useOffer(b.dataset.offer);
     });
-    document.getElementById('offersBox').addEventListener('pointerdown', () => { offerTouched = true; }); // العميل يقلّب بنفسه
+    document.getElementById('offersBox').addEventListener('pointerdown', () => { offerMoved = Date.now(); }); // العميل يقلّب بنفسه، فنبدأ العد من جديد
     setInterval(() => {
       const n = document.querySelectorAll('.offer-dots button').length;
-      if (n < 2 || offerTouched || document.hidden || document.querySelector('.modal-backdrop.open') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      goOffer((offerAt + 1) % n);
-    }, 6000);
+      if (n < 2 || Date.now() - offerMoved < 5000 || document.hidden || document.querySelector('.modal-backdrop.open') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      offerMoved = Date.now(); goOffer((offerAt + 1) % n);
+    }, 500); // كل 5 ثواني من آخر حركة
 
     function renderCategoriesAndMenu() {
       renderOffers();
