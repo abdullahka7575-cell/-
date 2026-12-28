@@ -91,20 +91,26 @@ const HELLO = { customer: 'بنبلغك هنا أول ما يتحدث طلبك.'
 // ---------- وش نرسل ولمين ----------
 function notesFor(id, o) {
   const st = clean(o.status).toUpperCase(), p = o.payment || {}, paid = p.status === 'CAPTURED', online = p.method === 'دفع إلكتروني', no = '#' + clean(o.displayId || id), pickup = o.type === 'PICKUP', out = [];
+  // CANCELLED: ألغاه المطعم من اللوحة بعد القبول
+  const byShop = st === 'REJECTED' && o.rejectReason === 'CANCELLED', refunded = st === 'REJECTED' && p.status === 'REFUNDED', late = o.rejectReason === 'PAYMENT_TIMEOUT';
   const shop = (key, title, body) => out.push({ key: 'shop-' + key, to: 'shop', ttl: 3600, msg: { title, body, tag: 'o-' + id } });
-  const cust = (title, body, ttl) => { if (o.uid && !o.isDemo) out.push({ key: 'cust-' + st, to: 'customer/' + o.uid, ttl: ttl || 3600, msg: { title, body, tag: 'o-' + id, order: id } }); };
+  const cust = (title, body, ttl, key) => { if (o.uid && !o.isDemo) out.push({ key: 'cust-' + (key || st), to: 'customer/' + o.uid, ttl: ttl || 3600, msg: { title, body, tag: 'o-' + id, order: id } }); };
   if (st === 'NEW') shop('new', `طلب جديد ${no}`, `${pickup ? 'استلام' : 'توصيل'}، ${Number(o.total) || 0} ر.س${online ? '، دفع إلكتروني' : ''}`);
   if (paid && st === 'AWAITING') shop('paid', `وصل دفع الطلب ${no}`, 'ابدأ التجهيز.');
-  if (paid && st === 'REJECTED') shop('late', `وصل دفع لطلب ملغي ${no}`, 'افتح اللوحة وقرر: تجهزه أو ترجع المبلغ.');
+  // الدفع كان قبل الإلغاء إلا إذا تحول الطلب لكاش ووصل دفعه بعدها
+  if (paid && st === 'REJECTED' && (!byShop || o.switchCash === true)) shop('late', `وصل دفع لطلب ملغي ${no}`, byShop ? 'افتح اللوحة ورجّع المبلغ للعميل.' : 'افتح اللوحة وقرر: تجهزه أو ترجع المبلغ.');
   if (o.switchCash === true && st === 'AWAITING' && !paid) shop('cash', `الطلب ${no} صار كاش`, 'العميل بيدفع عند الاستلام، ابدأ التجهيز.');
   if (st === 'AWAITING' && !paid && !o.switchCash) cust('المطعم قبل طلبك، كمّل الدفع', `طلب ${no}: عندك 10 دقايق للدفع، وبعدها يتلغى.`, 540);
   if (st === 'PREPARING') cust(paid ? 'وصل دفعك، بدأنا نجهز طلبك' : 'قبلنا طلبك وبدأنا نجهزه', `طلب ${no}`);
   if (st === 'READY' && pickup) cust('طلبك جاهز', `طلب ${no}: تفضل استلمه من الفرع.`);
   if (st === 'OUT') cust('طلبك في الطريق', `طلب ${no} مع المندوب.`);
   if (st === 'DONE') cust('تم تسليم طلبك، بالعافية', `طلب ${no}`);
-  if (st === 'REJECTED' && !paid) cust(o.rejectReason === 'PAYMENT_TIMEOUT' ? 'تلغى طلبك لعدم الدفع' : 'نعتذر، ما قدرنا نقبل طلبك', o.rejectReason === 'PAYMENT_TIMEOUT' ? `طلب ${no}: تقدر تعيده من «طلباتي».` : `طلب ${no}`);
+  if (refunded) cust('رجعنا لك المبلغ', `طلب ${no}: ممكن ياخذ وقت لين يظهر في حسابك.`, 86400, 'REFUNDED');
+  else if (byShop) cust('المطعم ألغى طلبك', paid ? `طلب ${no}: بيرجع لك المبلغ كامل.` : `طلب ${no}: إذا عندك سؤال تواصل معنا.`, 86400);
+  else if (st === 'REJECTED' && !paid) cust(late ? 'تلغى طلبك لعدم الدفع' : 'نعتذر، ما قدرنا نقبل طلبك', late ? `طلب ${no}: تقدر تعيده من «طلباتي».` : `طلب ${no}`);
   const d = clean(o.driverUid);
   if (d && o.driverAccepted !== true && ['PREPARING', 'READY'].includes(st)) out.push({ key: 'drv-' + d, to: 'driver/' + d, ttl: 1800, msg: { title: `طلب جديد لك ${no}`, body: 'افتح البوابة واقبل الطلب.', tag: 'o-' + id } });
+  if (d && byShop) out.push({ key: 'cxl-' + d, to: 'driver/' + d, ttl: 3600, msg: { title: `تلغى الطلب ${no}`, body: 'لا توصله. إذا الطلب معك رجّعه للمطعم.', tag: 'o-' + id } });
   return out.filter(n => n.to === 'shop' || okKey(n.to.split('/')[1]));
 }
 // ---------- عدد طلبات التوصيل الجارية: منه يحسب موقع العميل وقت التوصيل ----------
