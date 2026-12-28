@@ -109,6 +109,7 @@
     .opt-head small { flex:none; font-size:12px; font-weight:500; background:var(--surface-soft); color:var(--muted); border-radius:99px; padding:3px 10px; }
     .opt-choice { display:flex; justify-content:space-between; align-items:center; gap:10px; min-height:50px; border-bottom:1px solid var(--border); cursor:pointer; }
     .opt-choice:last-child { border:0; } .opt-choice.selected { font-weight:700; } .opt-choice > span { display:flex; align-items:center; gap:10px; }
+    .opt-choice .cal { color:var(--muted); font-weight:400; font-size:13px; }
     .opt-choice input,.pay input { appearance:none; -webkit-appearance:none; width:22px; height:22px; min-height:0; margin:0; padding:0; flex:none; border:2px solid #c9b6b4; border-radius:50%; background:#fff; } .opt-choice input[type=checkbox] { border-radius:7px; }
     .step { display:flex; align-items:center; gap:12px; padding:10px 0 14px; } .step button { flex:none; width:52px; height:52px; border-radius:50%; background:var(--maroon); color:#fff; font-size:26px; line-height:1; } .step button:disabled { background:var(--surface-soft); color:#b9a5a3; }
     .step label { position:relative; flex:1; display:grid; justify-items:center; line-height:1.5; padding:8px; border-radius:16px; background:var(--surface-soft); } .step label b { font:700 18px/1.5 var(--head); } .step label span { font-size:13px; color:var(--muted); } .step select { position:absolute; inset:0; width:100%; height:100%; opacity:0; font-size:16px; cursor:pointer; } .step label:focus-within { outline:2px solid var(--maroon); }
@@ -405,7 +406,7 @@
             choices: [{ label: 'عادي بالكامل', price: 0 }, { label: 'سبايسي بالكامل', price: 0 }, { label: 'ميكس (نصف عادي ونصف سبايسي)', price: 0 }] }]
         },
         { id: 'item-box-lamma', categoryId: 'cat-boxes', name: 'بوكس اللمة', description: '30 ورق عنب - 10 ملفوف - 30 سمبوسة', price: 67, calories: 2800, available: true, optionGroups: [] },
-        { id: 'item-box-jamaat', categoryId: 'cat-boxes', name: 'بوكس الجمعات', description: '30 ورق عنب - 10 ملفوف - 8 كبة - 15 سمبوسة', price: 64, calories: 2300, available: true, optionGroups: [] },
+        { id: 'item-box-jamaat', categoryId: 'cat-boxes', name: 'بوكس الجمعات', description: '30 ورق عنب - 10 ملفوف - 8 كبة - 15 سمبوسة', price: 64, calories: 2500, available: true, optionGroups: [] },
         { id: 'item-box-ennabi', categoryId: 'cat-boxes', name: 'بوكس العنابي', description: '10 ورق عنب - 10 ملفوف - 8 كبة - 8 سمبوسة - منتو', price: 45, calories: 1820, available: true, optionGroups: [] },
         {
           id: 'item-waraq-malfoof-unified', categoryId: 'cat-waraq-malfoof', name: 'بوكس ورق عنب وملفوف (10 إلى 80 قطعة)',
@@ -423,7 +424,7 @@
           ]
         },
         {
-          id: 'item-mantoo-unified', categoryId: 'cat-mantoo', name: 'منتو 10 قطع', description: '10 قطع منتو طازج', price: 10, calories: 490, available: true,
+          id: 'item-mantoo-unified', categoryId: 'cat-mantoo', name: 'منتو 10 قطع', description: '10 قطع منتو طازج', price: 10, calories: 480, available: true,
           optionGroups: [{ id: 'gm1', title: 'اختر الكمية', minSelect: 1, maxSelect: 1, priced: true,
             choices: [{ label: '10 قطع (10 ر.س)', price: 10 }, { label: '20 قطعة (20 ر.س)', price: 20 }, { label: '30 قطعة (30 ر.س)', price: 30 }] }]
         },
@@ -498,6 +499,8 @@
     function tidyOptionTitle(t) {
       return String(t || '').replace(/\(.*?\)/g, '').replace(/^\s*(اختيار|اختر)\s+/, '').trim();
     }
+    // سعرات الخيار نفسه (حجم أو حشوة) أدق من سعرات الصنف، فإذا وُجدت نعرضها بجانب الخيار
+    function choiceCals(item) { return toArr(item.optionGroups).some(g => toArr(g.choices).some(c => Number(c && c.cal) > 0)); }
     function choiceLabel(c) { return c ? (typeof c === 'string' ? c : String(c.label || '')) : ''; }
     function optsFor(item, selections) {
       const out = [];
@@ -1223,7 +1226,7 @@
       if (!item) return;
       currentProduct = item; modalQty = 1; modalSelections = {};
       document.getElementById('modalProductName').textContent = item.name;
-      document.getElementById('modalProductDesc').textContent = [item.description, item.calories ? `${Number(item.calories)} سعرة حرارية` : ''].filter(Boolean).join('، ');
+      document.getElementById('modalProductDesc').textContent = [item.description, item.calories && !choiceCals(item) ? `${Number(item.calories)} سعرة حرارية` : ''].filter(Boolean).join('، ');
       const img = document.getElementById('modalProductImg'); img.style.display = item.image ? 'block' : 'none'; if (item.image) img.src = item.image; else img.removeAttribute('src');
       document.getElementById('modalProductPic').classList.toggle('none', !item.image);
       document.getElementById('modalItemNote').value = '';
@@ -1240,7 +1243,7 @@
     // الكميات الكثيرة (10 أحجام أو أكثر بسعر) تظهر بزر زيادة ونقصان بدل قائمة طويلة
     function isQtySteps(g) { return Boolean(g.priced) && Number(g.maxSelect) === 1 && Number(g.minSelect) > 0 && toArr(g.choices).length >= 10; }
     function qtySteps(g, gIdx, at) {
-      const ch = toArr(g.choices), n = c => parseInt(choiceLabel(c), 10), cal = Math.round(Number(currentProduct.calories || 0) * n(ch[at]) / n(ch[0]));
+      const ch = toArr(g.choices), n = c => parseInt(choiceLabel(c), 10), cal = choiceCals(currentProduct) ? 0 : Math.round(Number(currentProduct.calories || 0) * n(ch[at]) / n(ch[0]));
       return `<div class="step"><button type="button" aria-label="أقل" ${at < 1 ? 'disabled' : ''} onclick="setModalStep(${gIdx}, ${at - 1})">−</button>
         <label><b>${escapeHtml(choiceLabel(ch[at]))}</b><span>${Number(ch[at].price)} ر.س${cal > 0 ? `، ${cal} سعرة` : ''}</span><select aria-label="${escapeHtml(g.title)}" onchange="setModalStep(${gIdx}, this.selectedIndex)">${ch.map((c, i) => `<option ${i === at ? 'selected' : ''}>${escapeHtml(choiceLabel(c))}، ${Number(c.price)} ر.س</option>`).join('')}</select></label>
         <button type="button" aria-label="أكثر" ${at >= ch.length - 1 ? 'disabled' : ''} onclick="setModalStep(${gIdx}, ${at + 1})">+</button></div>`;
@@ -1250,6 +1253,7 @@
       const container = document.getElementById('modalOptionsContainer');
       const groups = toArr(currentProduct.optionGroups);
       if (!groups.length) { container.innerHTML = ''; return; }
+      const qi = groups.findIndex(isQtySteps), qn = i => parseInt(choiceLabel(toArr(groups[qi].choices)[i]), 10), times = qi < 0 ? 1 : qn((modalSelections[qi] || [])[0] || 0) / qn(0) || 1; // سعرات الحشوة محسوبة لأصغر كمية
       container.innerHTML = groups.map((g, gIdx) => {
         const isRadio = Number(g.maxSelect) === 1, selectedArr = modalSelections[gIdx] || [], choices = toArr(g.choices);
         return `
@@ -1258,9 +1262,9 @@
             ${isQtySteps(g) ? qtySteps(g, gIdx, selectedArr[0] || 0) : choices.map((ch, cIdx) => {
               const label = typeof ch === 'string' ? ch : ch.label;
               const price = typeof ch === 'string' ? 0 : (Number(ch.price) || 0);
-              const checked = selectedArr.includes(cIdx);
+              const checked = selectedArr.includes(cIdx), cal = Math.round((Number(ch && ch.cal) || 0) * times);
               return `<label class="opt-choice ${checked ? 'selected' : ''}" onclick="event.preventDefault(); toggleModalChoice(${gIdx}, ${cIdx}, ${isRadio}, ${Number(g.maxSelect) || 1})">
-                <span><input type="${isRadio ? 'radio' : 'checkbox'}" ${checked ? 'checked' : ''} readonly />${escapeHtml(label)}</span>
+                <span><input type="${isRadio ? 'radio' : 'checkbox'}" ${checked ? 'checked' : ''} readonly />${escapeHtml(label)}${cal > 0 ? `<small class="cal">${cal} سعرة</small>` : ''}</span>
                 ${price > 0 ? `<strong style="color:var(--maroon);">${price} ر.س</strong>` : ''}
               </label>`;
             }).join('')}
