@@ -48,6 +48,15 @@
     .is-closed .order-panel { display:block; } .is-closed .order-panel > .mode-switcher,.is-closed .order-panel > .addr-row { display:none; } .is-closed .closed-note { display:block; } .is-closed .floating-cart-bar { display:none!important; }
     .cart-addr { background:var(--surface-soft); border-radius:13px; margin-bottom:12px; }
 
+    #offersBox { margin:16px -16px 0; } #offersBox[hidden] { display:none; }
+    .offers { display:flex; gap:12px; padding:0 16px; overflow-x:auto; scroll-snap-type:x mandatory; scroll-padding:0 16px; scrollbar-width:none; } .offers::-webkit-scrollbar { display:none; }
+    .offer { position:relative; flex:0 0 100%; aspect-ratio:2; padding:0; border-radius:20px; overflow:hidden; scroll-snap-align:center; background:linear-gradient(90deg,#780f16 42%,#560810); color:#fff; text-align:right; display:flex; align-items:stretch; }
+    .offers.solo { justify-content:center; } .offer > img { width:100%; height:100%; object-fit:cover; display:block; }
+    .offer-txt { flex:1; min-width:0; padding:16px 18px; display:flex; flex-direction:column; justify-content:center; align-items:flex-start; gap:4px; } .offer-txt strong { font:700 clamp(19px,5.6vw,28px)/1.3 var(--head); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .offer-txt span { font-weight:400; font-size:14px; line-height:1.5; color:#f6dfda; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; } .offer-txt b,.offer-code { background:var(--gold-bright); color:#3d0408; border-radius:99px; font-size:14px; font-weight:700; padding:4px 14px; margin-top:6px; }
+    .offer-pic { flex:0 0 42%; background:#780f16 center/cover no-repeat; } .offer-pic img { width:100%; height:100%; object-fit:cover; display:block; } .offer-code { position:absolute; bottom:10px; right:10px; margin:0; box-shadow:0 2px 10px #0005; }
+    .offer-dots { display:flex; justify-content:center; gap:2px; } .offer-dots button { width:28px; height:28px; padding:0; background:none; display:grid; place-items:center; } .offer-dots i { width:7px; height:7px; border-radius:9px; background:#d5c3c1; transition:width .2s; } .offer-dots .on i { width:20px; background:var(--maroon); }
+    .top-tag { position:absolute; top:10px; right:10px; z-index:1; background:var(--gold-bright); color:#3d0408; border-radius:99px; font:700 12px/1.5 'IBM Plex Sans Arabic',Tahoma,sans-serif; padding:3px 11px; }
     .cat-tabs { position:sticky; top:0; z-index:50; background:#fff; display:flex; gap:22px; overflow-x:auto; scrollbar-width:none; margin:14px -16px 0; padding:0 16px; box-shadow:0 1px 0 var(--border); }
     .cat-tabs::-webkit-scrollbar { display:none; }
     .cat-tab { flex:none; min-height:52px; padding:0 2px; background:none; border-radius:0; color:var(--muted); font-size:15px; font-weight:500; border-bottom:3px solid transparent; }
@@ -145,6 +154,7 @@
 
     @media (max-width:375px) { .brand { font-size:15px; gap:8px; } .top-actions button { padding:0 11px; } }
     @media (min-width:760px) {
+      .offer { flex-basis:calc(50% - 6px); } .offers.solo .offer { flex-basis:min(100%,640px); } .offer-txt strong { font-size:26px; }
       .modal-backdrop { align-items:center; padding:20px; } .modal-box { border-radius:24px; }
       .hero-body { min-height:420px; padding-block:20px 90px; display:flex; align-items:center; } .hero-body > div { width:40%; } .hero h1 { font-size:clamp(32px,4vw,52px); } .hero p,.status-badges { font-size:17px; }
       .hero-img { width:min(54vw,670px); left:max(8px,calc(50% - 600px)); bottom:auto; top:calc(50% + 8px); transform:translateY(-50%); }
@@ -192,6 +202,7 @@
       <button class="addr-row" type="button" onclick="onAddressRow()"></button>
       <div class="closed-note" role="status"><strong>المطعم مغلق الآن</strong><span id="closedReopen"></span></div>
     </div>
+    <section id="offersBox" aria-label="العروض" hidden></section>
     <nav class="cat-tabs" id="categoryTabs" aria-label="أقسام المنيو"></nav>
     <main id="menuContainer"></main>
   </div>
@@ -534,6 +545,7 @@
         const sel = selectionsFromText(item, c.optionsText);
         if (!sel) { changes.push(`تغيّرت خيارات «${c.name}»، أضفه من جديد`); return false; }
         const price = priceFor(item, sel);
+        c.name = item.name; // لو تغيّر اسم الصنف والسلة محفوظة
         if (price !== Number(c.unitPrice)) { changes.push(`سعر «${c.name}» أصبح ${price} ر.س`); c.unitPrice = price; }
         return true;
       });
@@ -743,7 +755,8 @@
     }
 
     async function getJson(path) {
-      const r = await fetch(`${FIREBASE_DB_URL}/${path}.json`, { cache: 'no-store' });
+      // صور العروض محفوظة تحت settings/~img، فنجلب الإعدادات بدونها
+      const r = await fetch(`${FIREBASE_DB_URL}/${path}.json${path === 'settings' ? '?orderBy=%22$key%22&endAt=%22zz%22' : ''}`, { cache: 'no-store' });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
     }
@@ -866,6 +879,7 @@
     function refreshScheduledFlags() {
       const s = storeData.settings || {}, before = [storeData.storeOpen, storeData.deliveryOpen, storeData.pickupOpen].join();
       Object.assign(storeData, effectiveFlags(storeData.rawFlags || storeData, s));
+      renderOffers();
       if (before === [storeData.storeOpen, storeData.deliveryOpen, storeData.pickupOpen].join()) return;
       renderHeaderAndMode(); renderCategoriesAndMenu();
       if (document.getElementById('cartModal').classList.contains('open')) renderCartSummary();
@@ -1056,7 +1070,7 @@
       const phone = storeData.settings.phone || '0563040470';
       const mapUrl = storeData.branch.mapUrl || 'https://maps.google.com/?q=21.5833,39.2083';
       document.getElementById('branchBar').innerHTML = `<h2>${escapeHtml(storeData.branch.name || 'فرع الصفا')}</h2><div>${escapeHtml(storeData.branch.address || 'جدة - حي الصفا')}</div>
-        <div class="foot-actions"><a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener">الموقع على الخريطة</a><a href="tel:${escapeHtml(phone)}">اتصال <span dir="ltr">${escapeHtml(phone)}</span></a></div>`;
+        <div class="foot-actions"><a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener">الموقع على الخريطة</a><a href="tel:${escapeHtml(phone)}">اتصال <span dir="ltr">${escapeHtml(phone)}</span></a><a href="https://wa.me/966${escapeHtml(normalizePhone(phone).slice(-9))}?text=${encodeURIComponent('السلام عليكم، أبي أستفسر عن حجز أو طلب مناسبة')}" target="_blank" rel="noopener">واتساب للحجوزات والمناسبات</a></div>`;
 
       const badgeEl = document.getElementById('loggedPhoneBadge');
       if (badgeEl) badgeEl.textContent = loggedPhone || '';
@@ -1092,11 +1106,72 @@
       const accepting = isAcceptingOrders(), ok = isItemAvailable(item) && accepting;
       const from = toArr(item.optionGroups).some(g => toArr(g.choices).some(c => Number(c && c.price) > 0));
       return `<button type="button" class="product-card ${ok ? '' : 'sold-out'}" ${ok ? '' : 'disabled'} onclick="openProductModal('${escapeHtml(item.id)}')">
-        <span class="pic">${item.image ? `<img src="${escapeHtml(item.image)}" alt="" />` : ''}${ok ? '<span class="add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>' : `<span class="sold">${accepting ? 'غير متوفر' : 'مغلق'}</span>`}</span>
+        <span class="pic">${item.top ? '<span class="top-tag">الأكثر طلباً</span>' : ''}${item.image ? `<img src="${escapeHtml(item.image)}" alt="" />` : ''}${ok ? '<span class="add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>' : `<span class="sold">${accepting ? 'غير متوفر' : 'مغلق'}</span>`}</span>
         <span class="info"><strong>${escapeHtml(item.name)}</strong>${item.description ? `<span class="desc">${escapeHtml(item.description)}</span>` : ''}
-        <span class="price">${from ? '<small>من</small>' : ''}${Number(item.price)} ر.س${item.calories ? `<small>${Number(item.calories)} سعرة</small>` : ''}</span></span></button>`;
+        <span class="price">${item.priceLabel ? `<small>${escapeHtml(item.priceLabel)}</small>` : from ? '<small>من</small>' : ''}${Number(item.price)} ر.س${item.calories ? `<small>${Number(item.calories)} سعرة</small>` : ''}</span></span></button>`;
     }
+    // ---------- بانر العروض: يُدار من لوحة التحكم (settings/offers)، ويظهر ويختفي حسب تاريخه ----------
+    const offerImgs = {}; let offerAt = 0, offerTouched = false;
+    function liveOffers() {
+      const now = Date.now();
+      return Object.entries((storeData.settings || {}).offers || {}).map(([id, o]) => ({ ...o, id }))
+        .filter(o => o.title && o.active !== false && now >= (Number(o.startsAt) || 0) && now <= (Number(o.endsAt) || 0)).sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0)).slice(0, 6);
+    }
+    function loadOfferImg(o) {
+      const key = o.id + ':' + o.img; if (key in offerImgs) return offerImgs[key];
+      offerImgs[key] = null;
+      getJson(`settings/~img/${encodeURIComponent(o.id)}`).then(v => { offerImgs[key] = /^data:image\//.test(v || '') ? v : false; }, () => { delete offerImgs[key]; setTimeout(renderOffers, 15000); }).then(() => { if (offerImgs[key] !== undefined) renderOffers(); });
+      return null;
+    }
+    function renderOffers() {
+      const box = document.getElementById('offersBox'), list = liveOffers(); box.hidden = !list.length;
+      const html = !list.length ? '' : `<div class="offers ${list.length === 1 ? 'solo' : ''}">${list.map(o => {
+        const item = o.itemId && storeData.items.find(i => i && i.id === o.itemId), pic = o.img ? loadOfferImg(o) : false, act = item || o.code, tag = act ? 'button' : 'div';
+        const label = o.code ? `فعّل كود ${o.code}` : item ? 'اطلب الآن' : '';
+        const inner = pic ? `<img src="${escapeHtml(pic)}" alt="${escapeHtml(o.title)}" />${o.code ? `<span class="offer-code">${escapeHtml(label)}</span>` : ''}`
+          : pic === null ? '' : `<span class="offer-txt"><strong>${escapeHtml(o.title)}</strong>${o.text ? `<span>${escapeHtml(o.text)}</span>` : ''}${label ? `<b>${escapeHtml(label)}</b>` : ''}</span>${item && item.image ? `<span class="offer-pic"><img src="${escapeHtml(item.image)}" alt="" /></span>` : ''}`;
+        return `<${tag} class="offer" ${act ? `type="button" data-offer="${escapeHtml(o.id)}"` : ''} ${pic === null ? `aria-label="${escapeHtml(o.title)}"` : ''}>${inner}</${tag}>`;
+      }).join('')}</div>${list.length > 1 ? `<div class="offer-dots">${list.map((o, i) => `<button type="button" data-dot="${i}" aria-label="العرض ${i + 1}"><i></i></button>`).join('')}</div>` : ''}`;
+      if (box._html === html) return;
+      const keep = box._ids === list.map(o => o.id).join() ? offerAt : 0; box._ids = list.map(o => o.id).join();
+      box._html = html; box.innerHTML = html; offerAt = 0; markOfferDot(); if (keep) goOffer(keep, 'instant');
+      const row = box.querySelector('.offers'); if (row) row.addEventListener('scroll', () => {
+        const mid = row.getBoundingClientRect().left + row.clientWidth / 2, d = [...row.children].map(c => { const r = c.getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - mid); });
+        const atEnd = Math.abs(row.scrollLeft) + row.clientWidth >= row.scrollWidth - 4; offerAt = atEnd ? row.children.length - 1 : Math.abs(row.scrollLeft) < 4 ? 0 : d.indexOf(Math.min(...d)); markOfferDot();
+      }, { passive: true });
+    }
+    function markOfferDot() { document.querySelectorAll('.offer-dots button').forEach((b, i) => b.classList.toggle('on', i === offerAt)); }
+    function goOffer(i, behavior = 'smooth') {
+      const row = document.querySelector('#offersBox .offers'), el = row && row.children[i]; if (!el) return;
+      const a = el.getBoundingClientRect(), b = row.getBoundingClientRect(); row.scrollBy({ left: a.left + a.width / 2 - b.left - b.width / 2, behavior });
+    }
+    async function useOffer(id) {
+      const o = liveOffers().find(x => x.id === id); if (!o) { renderOffers(); showToast('هذا العرض انتهى'); return; }
+      if (blockedWhileClosed() || submittingOrder) return;
+      const item = o.itemId && storeData.items.find(i => i && i.id === o.itemId);
+      if (item && !isItemAvailable(item)) { showToast(`${item.name} غير متوفر الحين`); return; }
+      if (item) openProductModal(item.id);
+      if (!o.code) return;
+      try {
+        const c = await fetchCoupon(couponKey(o.code)), issue = couponIssue(c && { ...c, items: null }, { isDelivery: true, subTotal: Infinity });
+        if (issue) { showToast(issue); return; }
+        coupon = c; couponMsg = ''; if (document.getElementById('cartModal').classList.contains('open')) renderCartSummary();
+        showToast(`تفعّل كود ${c.code}، والخصم يطلع لك في السلة`);
+      } catch (e) { showToast('تعذر تفعيل الكود، تأكد من النت واضغط العرض مرة ثانية'); }
+    }
+    document.getElementById('offersBox').addEventListener('click', e => {
+      const dot = e.target.closest('[data-dot]'), b = e.target.closest('[data-offer]');
+      if (dot) { offerTouched = true; goOffer(Number(dot.dataset.dot)); } else if (b) useOffer(b.dataset.offer);
+    });
+    document.getElementById('offersBox').addEventListener('pointerdown', () => { offerTouched = true; }); // العميل يقلّب بنفسه
+    setInterval(() => {
+      const n = document.querySelectorAll('.offer-dots button').length;
+      if (n < 2 || offerTouched || document.hidden || document.querySelector('.modal-backdrop.open') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      goOffer((offerAt + 1) % n);
+    }, 6000);
+
     function renderCategoriesAndMenu() {
+      renderOffers();
       const cats = [...storeData.categories].sort((a, b) => (Number(a.sortOrder) || 99) - (Number(b.sortOrder) || 99))
         .map(c => ({ c, items: storeData.items.filter(it => it && it.categoryId === c.id) })).filter(x => x.items.length);
       if (!cats.some(x => x.c.id === activeCategoryId)) activeCategoryId = cats.length ? cats[0].c.id : 'ALL';
@@ -1569,6 +1644,8 @@
         let rest = noteMatch ? line.slice(0, noteMatch.index).trim() : line;
         const qtyMatch = rest.match(/^(\d+)\s*[x×]\s+(.+)$/i), qty = qtyMatch ? Math.max(1, Number(qtyMatch[1]) || 1) : 1;
         if (qtyMatch) rest = qtyMatch[2].trim();
+        // اسم قديم في الطلبات السابقة
+        if (!storeData.items.some(it => it && it.name && rest.startsWith(it.name.trim()) && it.name.includes('إلى 80'))) rest = rest.replace(/^بوكس ورق عنب وملفوف \(10 إلى 80 قطعة\)/, 'بوكس ورق عنب وملفوف');
         // أسماء الأصناف والخيارات قد تحوي أقواساً، لذلك نطابق اسم الصنف من المنيو أولاً
         const item = storeData.items.filter(it => it && it.name && (rest === it.name.trim() || rest.startsWith(it.name.trim() + ' ('))).sort((a, b) => b.name.length - a.name.length)[0] || null;
         const optionsText = item ? rest.slice(item.name.trim().length).trim().replace(/^\(/, '').replace(/\)$/, '').trim() : '';
