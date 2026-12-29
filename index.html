@@ -1513,11 +1513,16 @@
 
     // الخادم نفسه يزيد العداد ويرجع الناتج، فلا يأخذ طلبان في نفس اللحظة نفس الرقم
     async function reserveOrderNumber() {
-      try {
-        const r = await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ '.sv': { increment: 1 } }) });
-        const n = r.ok ? Number(await r.json()) : 0;
-        return n > 1001 ? n - 1 : 0;
-      } catch (e) { return 0; }
+      for (let i = 0; i < 3; i++) {
+        if (i) await new Promise(r => setTimeout(r, 700));
+        try {
+          const r = await fetch(`${FIREBASE_DB_URL}/nextOrderSeq.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ '.sv': { increment: 1 } }) });
+          const n = r.ok ? Number(await r.json()) : 0;
+          if (n > 1001) return n - 1;
+          if (n > 0) return Math.max(Number(storeData.nextOrderSeq) || 0, 1001); // عداد جديد لسا ما بدأ
+        } catch (e) {}
+      }
+      return 0;
     }
     async function submitCustomerOrder() {
       if (!requireLogin()) return;
@@ -1580,8 +1585,8 @@
         }
 
         const subTotal = pricing.subTotal, discount = pricing.discount, total = pricing.total;
-        // عداد السحابة هو المرجع، والرقم المحلي احتياط فقط حتى لا تتكرر الأرقام أو تقفز
-        const seqNum = await reserveOrderNumber() || Number(await safeGetJson('nextOrderSeq')) || Math.max(Number(storeData.nextOrderSeq) || 0, 1001);
+        // الرقم من عداد السحابة فقط، حتى لا يتكرر
+        const seqNum = await reserveOrderNumber(); if (!seqNum) { showToast('النت ضعيف وما انرسل الطلب، اضغط إرسال مرة ثانية'); return; }
         const orderId = `${seqNum}-${Math.floor(100 + Math.random() * 900)}`;
         const itemsLines = cart.map(c => `• ${c.qty}x ${c.name}${c.optionsText ? ` (${c.optionsText})` : ''}${c.note ? ` [ملاحظة: ${c.note}]` : ''}`).join('\n');
         const extraDeliveryInfo = isDelivery
