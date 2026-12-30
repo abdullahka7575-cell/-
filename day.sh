@@ -9,8 +9,9 @@ import json,sys,re,datetime as t
 d,days=sys.argv[1],sys.argv[2:]
 al={}
 for f in 'bao':
-    for k,o in (json.load(open(d+'/'+f)) or {}).items():
-        if isinstance(o,dict) and o.get('ts') and not o.get('isDemo'): al[k]=o
+    j=json.load(open(d+'/'+f)) or {}
+    for k,o in (enumerate(j) if isinstance(j,list) else j.items()):
+        if isinstance(o,dict) and o.get('ts') and not o.get('isDemo'): al[str(o.get('id') or k)]=o
 def kind(o):
     p=o.get('payment'); p=p if isinstance(p,dict) else {'method':p or ''}
     if p.get('status')=='REFUNDED': return 'REFUNDED'
