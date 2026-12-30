@@ -109,6 +109,7 @@
 
     .opt-group { padding:16px 0 6px; border-top:8px solid var(--surface-soft); margin:0 -16px; padding-inline:16px; }
     .opt-head { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:4px; } .opt-head strong { font:700 15px/1.5 var(--head); }
+    .opt-group.miss .opt-head strong { color:#b3261e; } .opt-group.miss .opt-head small { background:#b3261e; color:#fff; } .opt-group.miss .opt-choice input { border-color:#b3261e; }
     .opt-head small { flex:none; font-size:12px; font-weight:500; background:var(--surface-soft); color:var(--muted); border-radius:99px; padding:3px 10px; }
     .opt-choice { display:flex; justify-content:space-between; align-items:center; gap:10px; min-height:50px; border-bottom:1px solid var(--border); cursor:pointer; }
     .opt-choice:last-child { border:0; } .opt-choice.selected { font-weight:700; } .opt-choice > span { display:flex; align-items:center; gap:10px; }
@@ -258,7 +259,7 @@
       <input id="modalItemNote" type="text" placeholder="مثال: زيادة صوص" />
       <div class="sheet-foot">
         <div class="qty-controls"><button type="button" aria-label="إنقاص" onclick="changeModalQty(-1)">−</button><strong id="modalQtyVal">1</strong><button type="button" aria-label="زيادة" onclick="changeModalQty(1)">+</button></div>
-        <button id="confirmAddBtn" type="button" class="btn-primary" onclick="confirmAddToCart()">أضف للسلة، <span id="modalCalculatedPrice">0</span> ر.س</button>
+        <button id="confirmAddBtn" type="button" class="btn-primary" onclick="confirmAddToCart()">أضف للسلة، <span id="modalPriceFrom" hidden>من </span><span id="modalCalculatedPrice">0</span> ر.س</button>
       </div>
     </div>
   </div>
@@ -1225,11 +1226,12 @@
       const sec = document.getElementById('cat-' + catId); if (sec) sec.scrollIntoView({ block: 'start' });
     }
     // التصفح والإضافة للسلة بدون دخول، ونطلب الدخول عند إرسال الطلب
+    let modalMissing = -1; // الخيار الإلزامي اللي نسيه العميل
     function openProductModal(itemId) {
       if (blockedWhileClosed()) return;
       const item = storeData.items.find(i => i.id === itemId);
       if (!item) return;
-      currentProduct = item; modalQty = 1; modalSelections = {};
+      currentProduct = item; modalQty = 1; modalSelections = {}; modalMissing = -1;
       document.getElementById('modalProductName').textContent = item.name;
       document.getElementById('modalProductDesc').textContent = [item.description, item.calories && !choiceCals(item) ? `${Number(item.calories)} سعرة حرارية` : ''].filter(Boolean).join('، ');
       const img = document.getElementById('modalProductImg'); img.style.display = item.image ? 'block' : 'none'; if (item.image) img.src = item.image; else img.removeAttribute('src');
@@ -1238,7 +1240,8 @@
       document.getElementById('modalQtyVal').textContent = '1';
       toArr(item.optionGroups).forEach((g, idx) => {
         const min = Number(g.minSelect) || 0, choices = toArr(g.choices);
-        modalSelections[idx] = (min > 0 && choices.length) ? [0] : [];
+        // ما نختار عن العميل أبداً: كان أول خيار («ورق عنب فقط») يتعلّم لحاله وينطلب بالغلط. العدّاد وحده يبدأ من أقل كمية
+        modalSelections[idx] = min > 0 && (choices.length === 1 || isQtySteps(g)) ? [0] : [];
       });
       renderModalOptions(); updateModalPrice();
       document.getElementById('productModal').classList.add('open');
@@ -1262,8 +1265,8 @@
       container.innerHTML = groups.map((g, gIdx) => {
         const isRadio = Number(g.maxSelect) === 1, selectedArr = modalSelections[gIdx] || [], choices = toArr(g.choices);
         return `
-          <div class="opt-group">
-            <div class="opt-head"><strong>${escapeHtml(g.title)}</strong><small>${Number(g.maxSelect) > 1 ? `اختر حتى ${Number(g.maxSelect)}` : Number(g.minSelect) > 0 ? 'مطلوب' : 'اختياري'}</small></div>
+          <div class="opt-group ${gIdx === modalMissing ? 'miss' : ''}">
+            <div class="opt-head"><strong>${escapeHtml(g.title)}</strong><small>${Number(g.maxSelect) > 1 ? `اختر حتى ${Number(g.maxSelect)}` : Number(g.minSelect) > 0 ? (gIdx === modalMissing ? 'لازم تختار' : 'مطلوب') : 'اختياري'}</small></div>
             ${isQtySteps(g) ? qtySteps(g, gIdx, selectedArr[0] || 0) : choices.map((ch, cIdx) => {
               const label = typeof ch === 'string' ? ch : ch.label;
               const price = typeof ch === 'string' ? 0 : (Number(ch.price) || 0);
@@ -1286,19 +1289,27 @@
         if (current.length >= maxSelect) { showToast(`الحد الأقصى للاختيار في هذه المجموعة هو ${maxSelect}`); return; }
         modalSelections[gIdx] = [...current, cIdx];
       }
+      if (gIdx === modalMissing) modalMissing = -1;
       renderModalOptions(); updateModalPrice();
     }
 
     function getUnitConfiguredPrice() { return currentProduct ? priceFor(currentProduct, modalSelections) : 0; }
     function changeModalQty(delta) { modalQty = Math.max(1, modalQty + delta); document.getElementById('modalQtyVal').textContent = String(modalQty); updateModalPrice(); }
-    function updateModalPrice() { document.getElementById('modalCalculatedPrice').textContent = String(getUnitConfiguredPrice() * modalQty); }
+    function updateModalPrice() {
+      // قبل اختيار الحجم السعر يبدأ من أقل حجم
+      const open = toArr(currentProduct && currentProduct.optionGroups).some((g, i) => g.priced && Number(g.minSelect) > 0 && !(modalSelections[i] || []).length);
+      document.getElementById('modalPriceFrom').hidden = !open;
+      document.getElementById('modalCalculatedPrice').textContent = String(getUnitConfiguredPrice() * modalQty); }
 
     function confirmAddToCart() {
       if (blockedWhileClosed()) return;
       const groups = toArr(currentProduct.optionGroups), chosenLabels = [];
       for (let gIdx = 0; gIdx < groups.length; gIdx++) {
         const g = groups[gIdx], choices = toArr(g.choices), picked = modalSelections[gIdx] || [];
-        if (picked.length < (Number(g.minSelect) || 0)) { showToast(`يرجى الاختيار من: ${g.title}`); return; }
+        if (picked.length < (Number(g.minSelect) || 0)) {
+          modalMissing = gIdx; renderModalOptions(); showToast(`باقي عليك: ${g.title}`);
+          document.querySelectorAll('#modalOptionsContainer .opt-group')[gIdx].scrollIntoView({ block: 'center', behavior: 'smooth' }); return;
+        }
         picked.forEach(cIdx => { const ch = choices[cIdx]; if (ch) chosenLabels.push(typeof ch === 'string' ? ch : ch.label); });
       }
       const note = document.getElementById('modalItemNote').value.replace(/\s+/g, ' ').trim();
