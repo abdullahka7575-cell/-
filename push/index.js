@@ -23,16 +23,24 @@ function readSub(s) {
   } catch (e) { return null; }
 }
 async function sendTo(path, msg, ttl) {
+  // ترجع عدد الأجهزة اللي استلم خادم إشعاراتها الرسالة
   const subs = Object.entries(await get(path) || {});
-  await Promise.all(subs.map(async ([k, s]) => {
-    try { await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(msg), { TTL: ttl, urgency: 'high', timeout: 10000 }); }
-    catch (e) {
-      // الجهاز ألغى الإشعارات أو حذف التطبيق
-      if (e.statusCode === 404 || e.statusCode === 410) await db().ref().update({ [`${path}/${k}`]: null, [`pushEnds/${k}`]: null });
-      else console.error('push', path.split('/')[1], e.statusCode || e.message, clean(e.body).slice(0, 150));
+  const done = await Promise.all(subs.map(async ([k, s]) => {
+    for (let i = 0; ; i++) {
+      try { await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(msg), { TTL: ttl, urgency: 'high', timeout: 10000 }); return 1; }
+      catch (e) {
+        // الجهاز ألغى الإشعارات أو حذف التطبيق
+        if (e.statusCode === 404 || e.statusCode === 410) { await db().ref().update({ [`${path}/${k}`]: null, [`pushEnds/${k}`]: null }); return 0; }
+        // عطل مؤقت: نعيد مرتين قبل ما نستسلم
+        if (i < 2 && (!e.statusCode || e.statusCode === 429 || e.statusCode >= 500)) { await new Promise(r => setTimeout(r, RETRY[i])); continue; }
+        console.error('push', path.split('/')[1], e.statusCode || e.message, clean(e.body).slice(0, 150)); return 0;
+      }
     }
   }));
+  return done.reduce((a, b) => a + b, 0);
 }
+const RETRY = [1000, 4000];
+const toShop = async (msg, ttl) => Promise.all(Object.keys(await get('pushSubs/shop') || {}).map(u => sendTo('pushSubs/shop/' + u, msg, ttl)));
 
 // ---------- تسجيل جهاز ----------
 // صلاحية الإدارة تتحقق منها قواعد قاعدة البيانات نفسها: لا يقرأ هذا المسار إلا حساب الإدارة
@@ -113,6 +121,9 @@ async function saveRating(uid, b) {
 const HELLO = { customer: 'بنبلغك هنا أول ما يتحدث طلبك.', driver: 'أي طلب يُسند لك بيوصلك هنا.', shop: 'أي طلب جديد بيوصلك هنا.' };
 
 // ---------- وش نرسل ولمين ----------
+// طلب مسند لمندوب ولسا ما قبله، حتى لو الكاشير حوّله «مع المندوب» قبل الإسناد
+const waiting = o => Boolean(o && o.type !== 'PICKUP' && !o.pushTest && okKey(clean(o.driverUid)) && o.driverAccepted !== true && ['PREPARING', 'READY', 'OUT'].includes(clean(o.status).toUpperCase()) && Date.now() - Number(o.ts) < OLD);
+const remindMsg = (id, o) => ({ title: `تذكير: الطلب #${clean(o.displayId || id)} ينتظرك`, body: 'افتح البوابة واقبل الطلب.', tag: 'o-' + id });
 function notesFor(id, o) {
   const st = clean(o.status).toUpperCase(), p = o.payment || {}, paid = p.status === 'CAPTURED', online = p.method === 'دفع إلكتروني', no = '#' + clean(o.displayId || id), pickup = o.type === 'PICKUP', out = [];
   // CANCELLED: ألغاه المطعم من اللوحة بعد القبول
@@ -133,7 +144,11 @@ function notesFor(id, o) {
   else if (byShop) cust('المطعم ألغى طلبك', paid ? `طلب ${no}: بيرجع لك المبلغ كامل.` : `طلب ${no}: إذا عندك سؤال تواصل معنا.`, 86400);
   else if (st === 'REJECTED' && !paid) cust(late ? 'تلغى طلبك لعدم الدفع' : 'نعتذر، ما قدرنا نقبل طلبك', late ? `طلب ${no}: تقدر تعيده من «طلباتي».` : `طلب ${no}`);
   const d = clean(o.driverUid);
-  if (d && o.driverAccepted !== true && ['PREPARING', 'READY'].includes(st)) out.push({ key: 'drv-' + d, to: 'driver/' + d, ttl: 1800, msg: { title: `طلب جديد لك ${no}`, body: 'افتح البوابة واقبل الطلب.', tag: 'o-' + id } });
+  if (waiting(o)) {
+    out.push({ key: 'drv-' + d, to: 'driver/' + d, ttl: 1800, msg: { title: `طلب جديد لك ${no}`, body: 'افتح البوابة واقبل الطلب.', tag: 'o-' + id } });
+    // زر «نبّه المندوب» في اللوحة
+    if (Number(o.remindAt)) out.push({ key: 'ring-' + Number(o.remindAt), to: 'driver/' + d, ttl: 1800, msg: remindMsg(id, o) });
+  }
   if (d && byShop) out.push({ key: 'cxl-' + d, to: 'driver/' + d, ttl: 3600, msg: { title: `تلغى الطلب ${no}`, body: 'لا توصله. إذا الطلب معك رجّعه للمطعم.', tag: 'o-' + id } });
   return out.filter(n => n.to === 'shop' || okKey(n.to.split('/')[1]));
 }
@@ -163,19 +178,45 @@ async function onOrder(id) {
   // قائمة صغيرة بالطلبات التي تنتظر الدفع، يمر عليها sweepUnpaid كل دقيقة
   await db().ref('awaiting/' + id).set(o && o.status === 'AWAITING' && !o.pushTest && (o.payment || {}).status !== 'CAPTURED' && o.switchCash !== true ? Number(o.payAskedAt) || Date.now() : null);
   await trackDelivery(id, o);
+  await trackWaiting(id, o);
   if (!o) return db().ref('pushSent/' + id).remove();
   if (o.pushTest === true) return db().ref('pushCheck/' + id).set(NOW);
   if (Date.now() - Number(o.ts) > OLD) return;
   // المندوب سُحب منه الطلب: لو رجع له ينبّه من جديد
-  const sent = await get('pushSent/' + id) || {}, off = Object.keys(sent).filter(k => k.startsWith('drv-') && k !== 'drv-' + clean(o.driverUid));
+  const sent = await get('pushSent/' + id) || {}, off = Object.keys(sent).filter(k => /^(drv|noDevice)-/.test(k) && k.slice(k.indexOf('-') + 1) !== clean(o.driverUid));
   await Promise.all(off.map(k => db().ref(`pushSent/${id}/${k}`).remove()));
   await Promise.all(notesFor(id, o).filter(n => !sent[n.key]).map(async n => {
     // كل إشعار مرة وحدة، حتى لو تغيّر الطلب مرتين بنفس اللحظة
     const t = await db().ref(`pushSent/${id}/${n.key}`).transaction(c => (c ? undefined : Date.now()));
     if (!t.committed) return;
-    if (n.to !== 'shop') return sendTo('pushSubs/' + n.to, n.msg, n.ttl);
-    await Promise.all(Object.keys(await get('pushSubs/shop') || {}).map(u => sendTo('pushSubs/shop/' + u, n.msg, n.ttl)));
+    if (n.to === 'shop') return toShop(n.msg, n.ttl);
+    const ok = await sendTo('pushSubs/' + n.to, n.msg, n.ttl);
+    if (n.key.startsWith('drv-') || n.key.startsWith('ring-')) await driverTold(id, o, ok);
   }));
+}
+// ---------- الطلب اللي ما قبله المندوب: نذكّره كل دقيقة، ونبلغ المطعم ----------
+const REMIND = 10, TELL_SHOP = 3;
+async function trackWaiting(id, o) {
+  const ref = db().ref('driverWait/' + id), d = clean((o || {}).driverUid);
+  if (!waiting(o)) return ref.remove();
+  await ref.transaction(c => (c && c.d === d ? undefined : { d, at: Date.now(), last: Date.now(), n: 0 }));
+}
+// علامة على الطلب تقرأها اللوحة: sent انرسل لجواله، none ما عنده جهاز مسجل
+async function driverTold(id, o, ok) {
+  const to = ok ? 'sent' : 'none', uid = clean(o.driverUid);
+  if (o.drvPush !== to) await db().ref('orders/' + id).transaction(c => (c === null ? null : clean(c.driverUid) !== uid || c.drvPush === to ? undefined : { ...c, drvPush: to }));
+  if (ok) return;
+  const t = await db().ref(`pushSent/${id}/noDevice-${uid}`).transaction(c => (c ? undefined : Date.now()));
+  if (t.committed) await toShop({ title: `المندوب ما وصله تنبيه الطلب #${clean(o.displayId || id)}`, body: `جوال ${clean(o.assignedDriverName).slice(0, 40) || 'المندوب'} ما عليه إشعارات. كلّمه الحين.`, tag: 'w-' + id }, 1800);
+}
+async function remindOne(id) {
+  const ref = db().ref('driverWait/' + id), o = await get('orders/' + id);
+  if (!waiting(o)) return ref.remove();
+  const now = Date.now(), t = await ref.transaction(c => (c === null ? null : c.d !== clean(o.driverUid) || c.n >= REMIND || now - c.last < 45000 ? undefined : { ...c, last: now, n: c.n + 1 }));
+  if (!t.committed || !t.snapshot.exists()) return;
+  const n = t.snapshot.val().n;
+  await driverTold(id, o, await sendTo('pushSubs/driver/' + clean(o.driverUid), remindMsg(id, o), 300));
+  if (n === TELL_SHOP) await toShop({ title: `المندوب ما قبل الطلب #${clean(o.displayId || id)}`, body: `${clean(o.assignedDriverName).slice(0, 40) || 'المندوب'} له 3 دقايق ما رد. كلّمه أو غيّر المندوب.`, tag: 'w-' + id }, 1800);
 }
 functions.cloudEvent('pushOrder', async e => {
   const m = /orders\/([\w-]{3,100})$/.exec(clean(e.ref || e.subject));
@@ -199,8 +240,8 @@ async function sweepOne(id) {
   console.log('cancelled unpaid', id);
 }
 exports.sweepUnpaid = async (req, res) => {
-  const ids = Object.keys(await get('awaiting') || {}).filter(okKey);
-  const r = await Promise.allSettled([...ids.map(sweepOne), recountDelivery()]), bad = r.filter(x => x.status === 'rejected');
+  const [ids, wait] = await Promise.all(['awaiting', 'driverWait'].map(async p => Object.keys(await get(p) || {}).filter(okKey)));
+  const r = await Promise.allSettled([...ids.map(sweepOne), ...wait.map(remindOne), recountDelivery()]), bad = r.filter(x => x.status === 'rejected');
   bad.forEach(x => console.error('sweep', x.reason && x.reason.message));
   return res.status(bad.length ? 500 : 200).json({ checked: ids.length });
 };
