@@ -455,6 +455,7 @@
 
     const FIREBASE_WEB_CONFIG = { apiKey: 'AIzaSyB7_PTAkVhSoI9H70i-qTc3pJhmdwulMS4', authDomain: 'alrewaq-alennaby.firebaseapp.com', projectId: 'alrewaq-alennaby' };
     const AUTH_EMAIL_DOMAIN = 'phone.alrewaq.app';
+    const OTP_API = 'https://asia-southeast1-alrewaq-alennaby.cloudfunctions.net/otp';
 
     let storeData = FALLBACK_STORE;
     let cart = [];
@@ -1787,14 +1788,29 @@
       if (left <= 0) { clearInterval(resendTimer); resendTimer = null; }
     }
     async function sendSmsCode(e164) {
+      // الرسالة من المزود السعودي أولاً، ورسائل Google احتياط لو تعطل
+      const own = await ownSms(e164);
+      if (own) smsConfirm = own; else await googleSms(e164);
+      smsPhone = e164; resendAt = Date.now() + 60000;
+      clearInterval(resendTimer); resendTimer = setInterval(tickResend, 1000); tickResend();
+    }
+    async function otpCall(body) {
+      const r = await fetch(OTP_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+      const j = await r.json(); if (r.ok) return j;
+      throw { code: { CODE: 'auth/invalid-verification-code', EXPIRED: 'auth/code-expired', TOO_MANY: 'auth/too-many-requests', DISABLED: 'auth/user-disabled' }[j.error] || 'otp/' + j.error };
+    }
+    async function ownSms(phone) {
+      try { await otpCall({ action: 'send', phone }); }
+      catch (e) { if (e && e.code === 'auth/too-many-requests') throw e; console.error('otp', (e && (e.code || e.name)) || ''); return null; }
+      return { confirm: async code => fbAuth.signInWithCustomToken((await otpCall({ action: 'verify', phone, code })).token) };
+    }
+    async function googleSms(e164) {
       // عنصر التحقق من الروبوت يُستخدم مرة واحدة، فننشئ واحداً جديداً لكل إرسال
       try { if (smsVerifier) smsVerifier.clear(); } catch (e) {}
       const box = document.getElementById('authRecaptcha'), slot = document.createElement('div');
       box.innerHTML = ''; box.appendChild(slot);
       smsVerifier = new firebase.auth.RecaptchaVerifier(slot, { size: 'invisible' });
       smsConfirm = await fbAuth.signInWithPhoneNumber(e164, smsVerifier);
-      smsPhone = e164; resendAt = Date.now() + 60000;
-      clearInterval(resendTimer); resendTimer = setInterval(tickResend, 1000); tickResend();
     }
     function authErrorText(e) {
       return ({
