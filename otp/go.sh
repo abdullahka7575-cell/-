@@ -17,10 +17,14 @@ try() {
 [ "$1" = test ] && { try; exit 0; }
 # مفتاح Authentica ينكتب هنا بس، وما يظهر على الشاشة. لتغييره: bash go.sh newkey
 if [ "$1" = newkey ] || ! gcloud secrets versions access latest --secret=authentica-key >/dev/null 2>&1; then
-  read -rsp "Paste Authentica API key, then press Enter (it stays hidden): " K </dev/tty; echo
-  K=$(printf %s "$K" | tr -d '[:space:]')
-  T=$(printf 'X-Authorization: %s' "$K" | curl -s -m 20 -o /dev/null -w '%{http_code}' -H 'Accept: application/json' -H @- https://api.authentica.sa/api/v2/balance)
-  [ "$T" = 200 ] || { unset K; echo "KEY NOT ACCEPTED ($T)"; exit 1; }
+  while read -rst 1 -n 1000 K </dev/tty; do :; done # أي ضغطات قديمة
+  for i in 1 2 3 4 5 6; do
+    read -rsp "Paste Authentica API key, then press Enter (it stays hidden): " K </dev/tty; echo
+    K=$(printf %s "$K" | tr -d '[:space:]' | sed 's/\x1b\[20[01]~//g'); [ -n "$K" ] || { echo "Nothing arrived, paste it again"; continue; }
+    T=$(printf 'X-Authorization: %s' "$K" | curl -s -m 20 -o /dev/null -w '%{http_code}' -H 'Accept: application/json' -H @- https://api.authentica.sa/api/v2/balance)
+    [ "$T" = 200 ] && break; echo "KEY NOT ACCEPTED ($T), received ${#K} characters. Copy it again and paste"; K=
+  done
+  [ -n "$K" ] || { echo "STOPPED, NO KEY"; exit 1; }
   gcloud secrets describe authentica-key >/dev/null 2>&1 || gcloud secrets create authentica-key --replication-policy=automatic -q >setup.log 2>&1
   printf %s "$K" | gcloud secrets versions add authentica-key --data-file=- >>setup.log 2>&1 || { echo "KEY FAILED"; tail -5 setup.log; exit 1; }
   unset K; echo "Key saved"
