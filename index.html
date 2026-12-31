@@ -113,6 +113,7 @@
     .opt-head small { flex:none; font-size:12px; font-weight:500; background:var(--surface-soft); color:var(--muted); border-radius:99px; padding:3px 10px; }
     .opt-choice { display:flex; justify-content:space-between; align-items:center; gap:10px; min-height:50px; border-bottom:1px solid var(--border); cursor:pointer; }
     .opt-choice:last-child { border:0; } .opt-choice.selected { font-weight:700; } .opt-choice > span { display:flex; align-items:center; gap:10px; }
+    .opt-choice.gone { cursor:not-allowed; color:var(--muted); } .opt-choice.gone > span { opacity:.55; text-decoration:line-through; } .opt-choice .gone-tag { flex:none; color:#b3261e; font-weight:700; font-size:13px; }
     .opt-choice .cal { color:var(--muted); font-weight:400; font-size:13px; }
     .opt-choice input,.pay input { appearance:none; -webkit-appearance:none; width:22px; height:22px; min-height:0; margin:0; padding:0; flex:none; border:2px solid #c9b6b4; border-radius:50%; background:#fff; } .opt-choice input[type=checkbox] { border-radius:7px; }
     .step { display:flex; align-items:center; gap:12px; padding:10px 0 14px; } .step button { flex:none; width:52px; height:52px; border-radius:50%; background:var(--maroon); color:#fff; font-size:26px; line-height:1; } .step button:disabled { background:var(--surface-soft); color:#b9a5a3; }
@@ -554,6 +555,8 @@
         if (!item || !isItemAvailable(item)) { changes.push(`«${c.name}» لم يعد متوفراً`); return false; }
         const sel = selectionsFromText(item, c.optionsText);
         if (!sel) { changes.push(`تغيّرت خيارات «${c.name}»، أضفه من جديد`); return false; }
+        const gone = blockedChoice(item, sel);
+        if (gone) { changes.push(`«${gone}» خلص الحين في «${c.name}»، أضفه من جديد بخيار ثاني`); return false; }
         const price = priceFor(item, sel);
         c.name = item.name; // لو تغيّر اسم الصنف والسلة محفوظة
         if (price !== Number(c.unitPrice)) { changes.push(`سعر «${c.name}» أصبح ${price} ر.س`); c.unitPrice = price; }
@@ -1019,7 +1022,53 @@
         const allDisabled = item.components.every(cid => { const sub = storeData.subItems.find(s => s.id === cid); return sub && sub.available === false; });
         if (allDisabled) return false;
       }
-      return true;
+      const off = offSubs(item); if (!off.length) return true;
+      const groups = toArr(item.optionGroups), texts = groups.map(g => g.title + ' ' + toArr(g.choices).map(choiceLabel).join(' '));
+      // مكوّن ثابت في الصنف ما له خيار (مثل المنتو داخل البوكس): بدونه ما يتجهز
+      if (off.some(x => !texts.some(t => t.includes(x.fam) || (DOLMA.includes(x.fam) && SPICE.some(w => t.includes(w)))))) return false;
+      return groups.every((g, gi) => toArr(g.choices).filter((c, ci) => !choiceState(item, gi, ci, {}).off).length >= Math.min(1, Number(g.minSelect) || 0));
+    }
+    // ---------- توفر المكونات داخل الخيارات: «سمبوسة دجاج» مقفلة تقفل خيار «دجاج» في كل صنف فيه سمبوسة ----------
+    const FAMS = ['فتة', 'سمبوس', 'كبة', 'منتو', 'ورق عنب', 'ملفوف'], DOLMA = ['ورق عنب', 'ملفوف'], SPICE = ['عادي', 'سبايسي'];
+    function subInfo(x) {
+      const name = String((x && x.name) || '').trim(), fam = FAMS.find(f => name.includes(f)) || '';
+      const kind = name.replace(/سمبوس[ةه]|كبة|فتة|منتو|ورق عنب|ملفوف/g, ' ').replace(/(^|\s)جبن[ةه]?(?=\s+\S)/, ' ').replace(/\s+/g, ' ').trim();
+      return { id: x.id, name, fam, kind, cheese: name.includes('جبن'), on: x.available !== false };
+    }
+    // مكونات الصنف: من المكونات المحددة له، أو من اسمه إذا ما تحدد له شيء (المفرزنات)
+    function itemSubs(item) {
+      const all = toArr(storeData.subItems).filter(Boolean).map(subInfo).filter(x => x.fam), mine = toArr(item.components);
+      const fams = mine.length ? all.filter(x => mine.includes(x.id)).map(x => x.fam) : [FAMS.find(f => String(item.name).includes(f))];
+      return all.filter(x => fams.includes(x.fam));
+    }
+    // المقفل فعلاً من مكونات الصنف نفسه، وإذا كان نوعه موجود في الخيارات يكفي
+    function offSubs(item) { const mine = toArr(item.components); return itemSubs(item).filter(x => !x.on && (!mine.length || mine.includes(x.id))); }
+    function choiceState(item, gi, ci, sel) {
+      const subs = itemSubs(item), ok = { off: false, note: '' }; if (!subs.some(x => !x.on)) return ok;
+      const groups = toArr(item.optionGroups), g = groups[gi], label = choiceLabel(toArr(g.choices)[ci]), fams = [...new Set(subs.map(x => x.fam))];
+      const spice = SPICE.filter(w => label.includes(w)), dolma = DOLMA.filter(f => fams.includes(f));
+      if (spice.length && dolma.length) {
+        // الحرارة تعتمد على النوع المختار: ورق عنب أو ملفوف أو ميكس
+        const kg = groups.findIndex(x => toArr(x.choices).some(c => dolma.some(f => choiceLabel(c).includes(f)))), picked = kg < 0 ? label : (sel[kg] || []).map(i => choiceLabel(toArr(groups[kg].choices)[i])).join(' ');
+        const chosen = kg < 0 ? dolma : dolma.filter(f => picked.includes(f));
+        return { off: spice.some(w => { const pool = subs.filter(x => x.kind === w && (chosen.length ? chosen : dolma).includes(x.fam)); return chosen.length ? pool.some(x => !x.on) : pool.length > 0 && pool.every(x => !x.on); }), note: '' };
+      }
+      const named = fams.filter(f => label.includes(f));
+      if (named.length && named.every(f => DOLMA.includes(f))) return { off: named.some(f => subs.filter(x => x.fam === f).every(x => !x.on)), note: '' };
+      const fam = named[0] || fams.find(f => String(g.title).includes(f)) || (fams.length === 1 ? fams[0] : '');
+      if (!fam) return ok;
+      let pool = subs.filter(x => x.fam === fam);
+      if (/مشكل/.test(label)) {
+        if (/جبن|أجبان/.test(label)) pool = pool.filter(x => x.cheese);
+        const gone = pool.filter(x => !x.on);
+        return { off: pool.length > 0 && pool.length - gone.length < Math.min(2, pool.length), note: gone.length ? 'بدون ' + gone.map(x => x.name.replace(/سمبوس[ةه]\s*/, '')).join(' و') : '' };
+      }
+      return { off: pool.some(x => !x.on && x.kind && label.includes(x.kind)), note: '' };
+    }
+    function blockedChoice(item, sel) {
+      const groups = toArr(item.optionGroups);
+      for (let gi = 0; gi < groups.length; gi++) for (const ci of sel[gi] || []) if (choiceState(item, gi, ci, sel).off) return choiceLabel(toArr(groups[gi].choices)[ci]);
+      return '';
     }
 
     function syncCustomerFields(field, val) {
@@ -1181,6 +1230,7 @@
     }, 500); // كل 5 ثواني من آخر حركة
 
     function renderCategoriesAndMenu() {
+      if (currentProduct && document.getElementById('productModal').classList.contains('open')) { renderModalOptions(); updateModalPrice(); }
       renderOffers();
       const cats = [...storeData.categories].sort((a, b) => (Number(a.sortOrder) || 99) - (Number(b.sortOrder) || 99))
         .map(c => ({ c, items: storeData.items.filter(it => it && it.categoryId === c.id) })).filter(x => x.items.length);
@@ -1262,6 +1312,7 @@
       const container = document.getElementById('modalOptionsContainer');
       const groups = toArr(currentProduct.optionGroups);
       if (!groups.length) { container.innerHTML = ''; return; }
+      dropBlocked();
       const qi = groups.findIndex(isQtySteps), qn = i => parseInt(choiceLabel(toArr(groups[qi].choices)[i]), 10), times = qi < 0 ? 1 : qn((modalSelections[qi] || [])[0] || 0) / qn(0) || 1; // سعرات الحشوة محسوبة لأصغر كمية
       container.innerHTML = groups.map((g, gIdx) => {
         const isRadio = Number(g.maxSelect) === 1, selectedArr = modalSelections[gIdx] || [], choices = toArr(g.choices);
@@ -1271,17 +1322,22 @@
             ${isQtySteps(g) ? qtySteps(g, gIdx, selectedArr[0] || 0) : choices.map((ch, cIdx) => {
               const label = typeof ch === 'string' ? ch : ch.label;
               const price = typeof ch === 'string' ? 0 : (Number(ch.price) || 0);
-              const checked = selectedArr.includes(cIdx), cal = Math.round((Number(ch && ch.cal) || 0) * times);
-              return `<label class="opt-choice ${checked ? 'selected' : ''}" onclick="event.preventDefault(); toggleModalChoice(${gIdx}, ${cIdx}, ${isRadio}, ${Number(g.maxSelect) || 1})">
-                <span><input type="${isRadio ? 'radio' : 'checkbox'}" ${checked ? 'checked' : ''} readonly />${escapeHtml(label)}${cal > 0 ? `<small class="cal">${cal} سعرة</small>` : ''}</span>
-                ${price > 0 ? `<strong style="color:var(--maroon);">${price} ر.س</strong>` : ''}
+              const st = choiceState(currentProduct, gIdx, cIdx, modalSelections), checked = selectedArr.includes(cIdx) && !st.off, cal = Math.round((Number(ch && ch.cal) || 0) * times);
+              return `<label class="opt-choice ${checked ? 'selected' : ''} ${st.off ? 'gone' : ''}" onclick="event.preventDefault(); toggleModalChoice(${gIdx}, ${cIdx}, ${isRadio}, ${Number(g.maxSelect) || 1})">
+                <span><input type="${isRadio ? 'radio' : 'checkbox'}" ${checked ? 'checked' : ''} ${st.off ? 'disabled' : ''} readonly />${escapeHtml(label)}${st.note && !st.off ? `<small class="cal">${escapeHtml(st.note)}</small>` : ''}${cal > 0 ? `<small class="cal">${cal} سعرة</small>` : ''}</span>
+                ${st.off ? '<small class="gone-tag">غير متوفر</small>' : price > 0 ? `<strong style="color:var(--maroon);">${price} ر.س</strong>` : ''}
               </label>`;
             }).join('')}
           </div>`;
       }).join('');
     }
 
+    // خيار صار غير متوفر بعد ما اختاره العميل، أو ما يناسب النوع اللي غيّره
+    function dropBlocked() {
+      toArr(currentProduct.optionGroups).forEach((g, gi) => { if (!isQtySteps(g)) modalSelections[gi] = (modalSelections[gi] || []).filter(ci => !choiceState(currentProduct, gi, ci, modalSelections).off); });
+    }
     function toggleModalChoice(gIdx, cIdx, isRadio, maxSelect) {
+      if (choiceState(currentProduct, gIdx, cIdx, modalSelections).off) { showToast(`${choiceLabel(toArr(toArr(currentProduct.optionGroups)[gIdx].choices)[cIdx])} غير متوفر الحين`); return; }
       const current = modalSelections[gIdx] || [];
       const required = Number((toArr(currentProduct.optionGroups)[gIdx] || {}).minSelect) > 0;
       if (isRadio) modalSelections[gIdx] = (current.includes(cIdx) && !required) ? [] : [cIdx];
@@ -1304,6 +1360,8 @@
 
     function confirmAddToCart() {
       if (blockedWhileClosed()) return;
+      if (!isItemAvailable(currentProduct)) { showToast(`${currentProduct.name} غير متوفر الحين`); return; }
+      dropBlocked();
       const groups = toArr(currentProduct.optionGroups), chosenLabels = [];
       for (let gIdx = 0; gIdx < groups.length; gIdx++) {
         const g = groups[gIdx], choices = toArr(g.choices), picked = modalSelections[gIdx] || [];
@@ -1685,7 +1743,7 @@
       let addedCount = 0, unavailableCount = 0;
       parseReorderLines(ord.itemsSummary).forEach(({ item, optionsText, note, qty }) => {
         const sel = item && isItemAvailable(item) ? selectionsFromText(item, optionsText) : null;
-        if (!sel) { unavailableCount += 1; return; }
+        if (!sel || blockedChoice(item, sel)) { unavailableCount += 1; return; }
         cart.push({ cartId: 'c-' + Date.now() + Math.random().toString(16).slice(2, 6), itemId: item.id, name: item.name, optionsText, opts: optsFor(item, sel), note, unitPrice: priceFor(item, sel), qty });
         addedCount += 1;
       });
