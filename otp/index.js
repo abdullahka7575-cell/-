@@ -6,7 +6,7 @@ const API = 'https://api.authentica.sa/api/v2';
 admin.initializeApp({ databaseURL: DB_URL });
 const db = () => admin.database(), clean = s => String(s || '').trim(), sha = s => crypto.createHash('sha256').update(s).digest();
 const KEY = () => clean(process.env.SMS_KEY), HOUR = 3600000, LIFE = 600000, GAP = 45000;
-const PER_HOUR = 5, PER_DAY = 10, IP_HOUR = 60, ALL_DAY = 400, TRIES = 5;
+const PER_HOUR = 5, PER_DAY = 10, IP_HOUR = 60, TRIES = 5;
 // لا نخزن الرقم ولا الرمز، بس بصمتهم
 const mac = s => crypto.createHmac('sha256', KEY()).update(s).digest('hex');
 
@@ -29,7 +29,7 @@ async function send(phone, ip) {
     return { h: mac(phone + code), at: now, left: TRIES, sent: [...sent, now] };
   });
   if (!t.committed) return 'TOO_MANY';
-  if (!await under('ip/' + mac(ip).slice(0, 24), IP_HOUR, HOUR) || !await under('all', ALL_DAY, 24 * HOUR)) { console.error('sms limit reached'); return 'TOO_MANY'; }
+  if (!await under('ip/' + mac(ip).slice(0, 24), IP_HOUR, HOUR)) { console.error('connection limit reached'); return 'TOO_MANY'; }
   let r; try { r = await call('/send-otp', { method: 'sms', phone, otp: code }); } catch (e) { r = { code: e.name, j: {} }; }
   if (r.ok) return 'OK';
   console.error('sms failed', r.code, JSON.stringify(r.j).replace(/\d{6,}/g, '***').slice(0, 300));
