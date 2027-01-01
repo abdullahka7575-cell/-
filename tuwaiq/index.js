@@ -27,10 +27,9 @@ function refusal(r, text) {
   for (const s of [process.env.TUWAIQ_PASS, clean(process.env.TUWAIQ_USER)]) if (s) t = t.split(s).join('***');
   return JSON.stringify({ server: r.headers.get('server'), ray: r.headers.get('cf-ray') || undefined, type: r.headers.get('content-type'), ref: r.headers.get('x-correlation-id') || undefined, retryAfter: r.headers.get('retry-after') || undefined, body: t.slice(0, 200) });
 }
-// طويق باي لا يقبل إلا اتصالاً من داخل السعودية: نمر بخادم سعودي يمرر الاتصال كما هو، والتشفير بيننا وبين طويق باي مباشرة
-function send(url, { headers, body, signal }) {
+// الطريق الاحتياطي: خادم سعودي يمرر الاتصال كما هو، والتشفير بيننا وبين طويق باي مباشرة
+function relaySend(url, { headers, body, signal }) {
   const [host, port, key] = clean(process.env.RELAY).split(':');
-  if (!key) return fetch(url, { method: 'POST', headers, body, signal });
   const u = new URL(url), secure = u.protocol === 'https:';
   return new Promise((ok, bad) => {
     const raw = net.connect(Number(port), host), hello = `${Math.floor(Date.now() / 1000)} ${crypto.randomBytes(12).toString('hex')}`;
@@ -44,6 +43,23 @@ function send(url, { headers, body, signal }) {
     });
     req.on('error', e => { raw.destroy(); bad(e); }); req.end(body);
   });
+}
+// نتصل بطويق باي مباشرة. إذا حجبنا جدار الحماية (403 بصفحة لا بيانات) أو تعذر فتح الاتصال نمر بالخادم السعودي إن وجد
+// انقطاع الرد بعد الإرسال لا نعيده، حتى لا تنشأ فاتورتان
+let via = 'direct', relayUntil = 0;
+const NOT_SENT = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'];
+async function send(url, o) {
+  const relay = clean(process.env.RELAY).split(':').length === 3;
+  if (!relay || Date.now() > relayUntil) {
+    via = 'direct'; let why;
+    try {
+      const r = await fetch(url, { method: 'POST', ...o });
+      if (!relay || r.status !== 403 || /json/i.test(r.headers.get('content-type') || '')) return r;
+      why = 'blocked'; await r.text().catch(() => '');
+    } catch (e) { why = e.cause && e.cause.code; if (!relay || !NOT_SENT.includes(why)) throw e; }
+    relayUntil = Date.now() + 600000; console.error('direct', why, '- using relay');
+  }
+  via = 'relay'; return relaySend(url, o);
 }
 async function call(path, body, auth) {
   const r = await send(BASE + path, { signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Language': 'ar', ...(auth ? { Authorization: 'Bearer ' + auth } : {}) }, body: JSON.stringify(body) });
@@ -77,7 +93,7 @@ exports.tuwaiqPay = async (req, res) => {
   const secret = clean(process.env.WEBHOOK_SECRET), given = req.get('X-Alrewaq-Secret');
   if (req.method === 'POST' && given && secret.length >= 20 && crypto.timingSafeEqual(sha(secret), sha(clean(given)))) {
     const ip = await fetch('https://checkip.amazonaws.com', { signal: AbortSignal.timeout(5000) }).then(r => r.text()).then(clean).catch(() => '?');
-    try { await login(); return res.json({ login: 'OK', ip }); } catch (e) { return res.json({ login: 'FAILED', ip, why: e.message }); }
+    try { await login(); return res.json({ login: 'OK', via, ip }); } catch (e) { return res.json({ login: 'FAILED', via, ip, why: e.message }); }
   }
   if (req.method !== 'POST') return fail(405, 'METHOD');
   let user;
