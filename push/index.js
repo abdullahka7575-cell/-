@@ -67,6 +67,12 @@ exports.push = async (req, res) => {
     try { const r = await saveRating(user.uid, body); return r === 'OK' ? res.json({ ok: true }) : fail(r === 'BAD' ? 400 : 409, r); }
     catch (e) { console.error('rate', e.message); return fail(500, 'SERVER'); }
   }
+  if (body.action === 'block') {
+    try {
+      if (!await isShop(token)) return fail(403, 'ROLE');
+      const r = await setBlocked(body); return typeof r === 'string' ? fail(r === 'BAD' ? 400 : 409, r) : res.json(r);
+    } catch (e) { console.error('block', clean(e.code || e.message).slice(0, 200)); return fail(500, 'SERVER'); }
+  }
   const role = body.role, sub = readSub(body.sub);
   if (!['customer', 'driver', 'shop'].includes(role) || !sub || !okKey(user.uid)) return fail(400, 'BAD');
   try {
@@ -97,6 +103,31 @@ async function driverDay(uid, day) {
       name: clean(text.split(/[(|]/)[0].replace(/[+\d]{7,}/g, '')).slice(0, 60), items: clean(o.itemsSummary || o.kitchen).slice(0, 1500),
       payment: { method: clean(p.method || (typeof o.payment === 'string' ? o.payment : (text.match(/الدفع:\s*([^|)]+)/) || [])[1])), status: clean(p.status), provider: clean(p.provider) } };
   }).sort((a, b) => b.ts - a.ts);
+}
+// ---------- حظر عميل: حسابه يتوقف فلا يدخل ولا يطلب بنفس الرقم ----------
+async function setBlocked(b) {
+  const auth = admin.auth(), uid = clean(b.uid), phone = clean(b.phone), on = b.on, miss = e => { if (e.code !== 'auth/user-not-found') throw e; return null; };
+  if (typeof on !== 'boolean' || (uid ? !okKey(uid) : !/^\+9665\d{8}$/.test(phone))) return 'BAD';
+  let u = uid ? await auth.getUser(uid).catch(miss) : await auth.getUserByPhoneNumber(phone).catch(miss);
+  // رقم ما طلب من قبل: ننشئ حسابه موقوف
+  if (!u && !uid && on) u = await auth.createUser({ phoneNumber: phone, disabled: true });
+  if (!u) return 'NOT_FOUND';
+  // حسابات العملاء فقط: الإدارة والمناديب لا ينحظرون من هنا
+  if (!u.phoneNumber || u.email || !okKey(u.uid) || await get('admins/' + u.uid) || await isDriver(u.uid)) return 'STAFF';
+  const short = x => clean(typeof x === 'string' ? x : '').slice(0, 60), row = on ? { phone: u.phoneNumber, name: short(b.name), order: short(b.order), at: Date.now() } : null;
+  // القائمة أولاً عند الحظر: منها نرفض أي طلب يرسله قبل ما ينتهي دخوله الحالي
+  if (on) await db().ref('blocked/' + u.uid).set(row);
+  await auth.updateUser(u.uid, { disabled: on });
+  if (on) await auth.revokeRefreshTokens(u.uid); else await db().ref('blocked/' + u.uid).remove();
+  return { uid: u.uid, blocked: row };
+}
+// الدخول المفتوح يبقى إلى ساعة بعد الحظر، فنرفض طلبه الجديد لحاله
+async function refuseBlocked(id, o) {
+  if (!o || o.status !== 'NEW' || o.isDemo || o.pushTest || !okKey(clean(o.uid)) || !await get('blocked/' + o.uid)) return false;
+  const t = await db().ref('orders/' + id).transaction(c => (c === null ? null : c.status === 'NEW' ? { ...c, status: 'REJECTED' } : undefined));
+  if (!t.committed || !t.snapshot.exists()) return false;
+  await db().ref('orderTracking/' + id).update({ status: 'REJECTED', updatedAt: NOW });
+  return true;
 }
 // ---------- تقييم العميل لطلبه: مرة وحدة، وبعد التسليم فقط ----------
 const RATE_DAYS = 7 * 86400000;
@@ -174,7 +205,8 @@ async function recountDelivery() {
   await saveLoad();
 }
 async function onOrder(id) {
-  const o = await get('orders/' + id);
+  let o = await get('orders/' + id);
+  if (await refuseBlocked(id, o)) o = await get('orders/' + id);
   // قائمة صغيرة بالطلبات التي تنتظر الدفع، يمر عليها sweepUnpaid كل دقيقة
   await db().ref('awaiting/' + id).set(o && o.status === 'AWAITING' && !o.pushTest && (o.payment || {}).status !== 'CAPTURED' && o.switchCash !== true ? Number(o.payAskedAt) || Date.now() : null);
   await trackDelivery(id, o);
@@ -252,7 +284,7 @@ async function selfTest(res) {
   try {
     await db().ref('orders/' + id).set({ id, status: 'DONE', pushTest: true, ts: Date.now() });
     for (let i = 0; i < 40 && !ok; i++) { await new Promise(r => setTimeout(r, 1000)); ok = Boolean(await get('pushCheck/' + id)); }
-    if (ok) await db().ref('settings').update({ pushKey: VAPID.publicKey, rateOn: true });
+    if (ok) await db().ref('settings').update({ pushKey: VAPID.publicKey, rateOn: true, blockOn: true });
     // الطلبات الجارية وقت التركيب تدخل في العد
     await Promise.all(Object.entries(await get('orders') || {}).filter(([k, o]) => okKey(k) && running(o)).map(([k, o]) => db().ref('deliveryActive/' + k).set(Number(o.ts))));
     await saveLoad();
